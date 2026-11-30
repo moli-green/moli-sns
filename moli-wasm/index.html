@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Moli SNS — Browser Wasm Edition</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #181b24;
+      --surface2: #222634;
+      --border: #2e3446;
+      --text: #e6e8ef;
+      --muted: #9aa3b2;
+      --accent: #7c6df0;
+      --accent-hover: #6958e8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --like: #f472b6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: 10px; }
+    .badge {
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(52,211,153,0.4); }
+    .badge.warn { color: var(--warn); border-color: rgba(251,191,36,0.4); }
+    .status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.85rem; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; }
+    main {
+      max-width: 1160px;
+      margin: 20px auto;
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 880px) { main { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 0.98rem; display: flex; justify-content: space-between; align-items: center; }
+    textarea, input[type="text"] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font: inherit;
+      margin-bottom: 10px;
+    }
+    input[type="file"] { margin-bottom: 10px; width: 100%; font-size: 0.85rem; }
+    .preview-box {
+      margin-bottom: 10px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #090b10;
+      display: none;
+      max-height: 220px;
+      text-align: center;
+    }
+    .preview-box img { max-width: 100%; max-height: 220px; object-fit: contain; }
+    label.check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+      cursor: pointer;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 500;
+    }
+    button.secondary:hover { background: #2a2f40; }
+    button.liked { border-color: rgba(244, 114, 182, 0.5); color: var(--like); background: rgba(244, 114, 182, 0.12); }
+    button.faved { border-color: rgba(251, 191, 36, 0.55); color: var(--warn); background: rgba(251, 191, 36, 0.12); }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+    }
+    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .tl-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .post {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .post-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+    .author-wrap { display: flex; align-items: center; gap: 10px; }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #7c6df0, #ec4899);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: #fff;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .avatar.lg { width: 48px; height: 48px; font-size: 1.2rem; }
+    .post-author { font-weight: 700; }
+    .post-text { margin: 8px 0 12px; white-space: pre-wrap; }
+    .post-img-wrap {
+      position: relative;
+      background: #090b10;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 180px;
+      cursor: zoom-in;
+    }
+    .post-img-wrap img { max-width: 100%; max-height: 620px; display: block; }
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .meta-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .comments-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+    .comment-item { background: var(--surface2); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 0.86rem; }
+    .comment-head { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-bottom: 2px; }
+    .follow-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); gap: 8px; }
+    .follow-item:last-child { border-bottom: none; }
+    .error-msg { color: var(--err); font-size: 0.82rem; margin-top: 6px; }
+    .hint { color: var(--muted); font-size: 0.8rem; }
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      cursor: zoom-out;
+    }
+    .modal img { max-width: 96vw; max-height: 94vh; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Moli SNS</span>
+      <span class="badge">Wasm</span>
+      <span id="node-name" class="badge">...</span>
+    </div>
+    <div class="status-row">
+      <span id="att-badge" class="badge warn">Starting Wasm...</span>
+      <span id="route-badge" class="badge">Route: -</span>
+      <span id="tl-wrap" style="display:none;">
+        My Timeline Key: <code id="tl-key" class="mono"></code>
+        <button class="secondary" id="copy-tl-btn">Copy</button>
+      </span>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="card">
+        <h2>イラストを投稿</h2>
+        <form id="post-form">
+          <textarea id="post-text" rows="3" placeholder="キャプションを入力..."></textarea>
+          <input id="post-image" type="file" accept="image/*" required />
+          <div id="preview-box" class="preview-box"><img id="preview-img" /></div>
+          <label class="check">
+            <input id="store-dht" type="checkbox" checked />
+            <span>main 画像も DHT に保存する（オフラインでも閲覧可）</span>
+          </label>
+          <button id="post-btn" type="submit" style="width:100%" disabled>Veilid 接続待機中...</button>
+          <div id="post-err" class="error-msg"></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>プロフィール &amp; 鍵バックアップ</h2>
+        <div class="row" style="margin-bottom:10px;">
+          <div id="prof-avatar-preview" class="avatar lg">?</div>
+          <div style="flex:1;">
+            <input id="prof-avatar" type="file" accept="image/*" style="margin-bottom:4px;" />
+            <div class="hint">アイコン画像（ブラウザ内で 128x128 JXL へ変換）</div>
+          </div>
+        </div>
+        <input id="prof-name" type="text" placeholder="表示名" />
+        <textarea id="prof-bio" rows="2" placeholder="自己紹介・描いているジャンルなど..."></textarea>
+        <div class="row" style="margin-bottom:10px;">
+          <button class="secondary" id="save-prof-btn">プロフィールを保存</button>
+          <button id="clear-avatar-btn" class="secondary" style="display:none;">アイコン削除</button>
+          <span id="prof-msg" class="hint"></span>
+        </div>
+        <div class="row" style="padding-top:8px; border-top:1px solid var(--border);">
+          <button class="secondary" id="export-key-btn">🔑 鍵バックアップ</button>
+          <label class="secondary" style="padding:5px 10px; border-radius:8px; cursor:pointer; font-size:0.78rem; background:var(--surface2); border:1px solid var(--border);">
+            📥 鍵を復元
+            <input id="import-key-file" type="file" accept=".json" style="display:none;" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>フォロー &amp; 取得</h2>
+        <p class="hint">相手の Timeline Key でフォロー、または Post Key で単発取得できます。</p>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="follow-key" type="text" placeholder="Timeline DHT Key (VLD0:...)" style="margin:0" />
+          <button id="follow-btn">フォロー</button>
+        </div>
+        <div class="row">
+          <input id="fetch-post-key" type="text" placeholder="Post DHT Key (VLD0:...)" style="margin:0" />
+          <button class="secondary" id="fetch-post-btn">単発取得</button>
+        </div>
+        <div id="fetch-err" class="error-msg"></div>
+        <div id="following-list" style="margin-top:12px;"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="tl-toolbar">
+        <div class="tabs">
+          <button id="tab-home" class="tab-btn active">🏠 ホーム</button>
+          <button id="tab-favs" class="tab-btn">⭐ お気に入り (<span id="fav-count">0</span>)</button>
+        </div>
+        <button class="secondary" id="refresh-btn">🔄 更新</button>
+      </div>
+      <div id="timeline"></div>
+    </section>
+  </main>
+
+  <div id="lightbox" class="modal">
+    <img id="lightbox-img" />
+  </div>
+
+  <script type="module">
+    import init, {
+      start_sns,
+      update_profile,
+      publish_post,
+      fetch_post_by_key,
+      follow_user,
+      unfollow_user,
+      refresh_home,
+      send_reaction,
+      toggle_favorite,
+      export_backup,
+      import_backup
+    } from './pkg/moli_wasm.js';
+    import { encodePostImages, encodeAvatarJxl } from './src/jxl_browser.js';
+
+    const postsMap = new Map();
+    const favoritesMap = new Map();
+    let activeTab = 'home';
+    const openComments = new Set();
+    let currentStatus = null;
+
+    function escapeHtml(s) {
+      return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function renderAvatarInner(name, pngB64) {
+      if (pngB64) return `<img src="data:image/png;base64,${pngB64}" alt="avatar" />`;
+      return escapeHtml((name || '?').slice(0, 1).toUpperCase());
+    }
+
+    function updateStatusUI(st) {
+      currentStatus = st;
+      document.getElementById('node-name').textContent = st.author_name;
+      if (document.activeElement !== document.getElementById('prof-name')) {
+        document.getElementById('prof-name').value = st.author_name || '';
+      }
+      if (document.activeElement !== document.getElementById('prof-bio')) {
+        document.getElementById('prof-bio').value = st.bio || '';
+      }
+      if (!document.getElementById('prof-avatar').files.length) {
+        document.getElementById('prof-avatar-preview').innerHTML = renderAvatarInner(st.author_name, st.avatar_png_b64);
+      }
+      document.getElementById('clear-avatar-btn').style.display = st.avatar_png_b64 ? 'inline-block' : 'none';
+
+      const att = document.getElementById('att-badge');
+      att.textContent = st.attachment_state + (st.public_internet_ready ? ' (Ready)' : '');
+      att.className = 'badge ' + (st.public_internet_ready ? 'ok' : 'warn');
+
+      const postBtn = document.getElementById('post-btn');
+      if (st.public_internet_ready) {
+        postBtn.disabled = false;
+        if (postBtn.textContent === 'Veilid 接続待機中...') postBtn.textContent = 'Veilid に投稿';
+      }
+
+      const rb = document.getElementById('route-badge');
+      rb.textContent = st.route_ready ? 'PrivateRoute: Ready' : 'PrivateRoute: Pending';
+      rb.className = 'badge ' + (st.route_ready ? 'ok' : '');
+
+      if (st.timeline_key) {
+        document.getElementById('tl-wrap').style.display = 'inline';
+        document.getElementById('tl-key').textContent = st.timeline_key;
+      }
+
+      renderFollowing(st.following || []);
+      renderTimeline();
+    }
+
+    function renderFollowing(list) {
+      const el = document.getElementById('following-list');
+      if (list.length === 0) {
+        el.innerHTML = '<div class="hint">フォロー中のユーザーはいません。</div>';
+        return;
+      }
+      el.innerHTML = list.map(u => `
+        <div class="follow-item">
+          <div class="row">
+            <div class="avatar">${renderAvatarInner(u.author_name, u.avatar_png_b64)}</div>
+            <div>
+              <div style="font-weight:600; font-size:0.88rem;">${escapeHtml(u.author_name)}</div>
+              <div class="hint">${escapeHtml(u.bio || '')}</div>
+            </div>
+          </div>
+          <button class="secondary" data-unfollow="${u.timeline_key}">解除</button>
+        </div>
+      `).join('');
+    }
+
+    function isFollowing(tlKey) {
+      if (!tlKey || !currentStatus) return false;
+      if (currentStatus.timeline_key === tlKey) return true;
+      return (currentStatus.following || []).some(u => u.timeline_key === tlKey);
+    }
+
+    function renderTimeline() {
+      document.getElementById('fav-count').textContent = favoritesMap.size;
+      const container = document.getElementById('timeline');
+      const source = activeTab === 'favs' ? favoritesMap.values() : postsMap.values();
+      const items = Array.from(source).sort((a, b) => b.created_at - a.created_at);
+      if (items.length === 0) {
+        const emptyMsg = activeTab === 'favs'
+          ? 'お気に入りに保存した投稿はまだありません。'
+          : 'まだ投稿がありません。左からイラストを投稿するか、他の人の Timeline Key をフォローしてください。';
+        container.innerHTML = `<div class="card hint">${emptyMsg}</div>`;
+        return;
+      }
+      const myNodeId = currentStatus ? currentStatus.node_id : null;
+
+      container.innerHTML = items.map(p => {
+        const imgSrc = p.main_png_b64
+          ? 'data:image/png;base64,' + p.main_png_b64
+          : (p.thumb_png_b64 ? 'data:image/png;base64,' + p.thumb_png_b64 : '');
+        const stage = p.is_complete
+          ? 'Complete'
+          : (p.main_png_b64 ? `Progressive (${p.main_received_chunks}/${p.main_chunk_count})` : `Thumb (${p.main_received_chunks}/${p.main_chunk_count})`);
+        const thumbKb = (p.thumb_bytes / 1024).toFixed(1);
+        const mainKb = p.main_bytes ? (p.main_bytes / 1024).toFixed(1) : '-';
+        const reactions = p.reactions || { likes: [], comments: [] };
+        const likedByMe = myNodeId && reactions.likes.some(l => l.sender_id === myNodeId);
+        const isFaved = favoritesMap.has(p.manifest_key);
+        const showComments = openComments.has(p.post_id);
+        const canFollow = p.author_timeline_key && (!currentStatus || currentStatus.timeline_key !== p.author_timeline_key);
+        const following = isFollowing(p.author_timeline_key);
+
+        return `
+          <article class="post" id="post-${p.post_id}">
+            <div class="post-head">
+              <div class="author-wrap">
+                <div class="avatar">${renderAvatarInner(p.author_name, p.author_avatar_png_b64)}</div>
+                <div>
+                  <div class="post-author">${escapeHtml(p.author_name)}</div>
+                  <div class="hint">${new Date(p.created_at * 1000).toLocaleString()}</div>
+                </div>
+              </div>
+              <div class="row">
+                ${canFollow ? (following
+                  ? `<span class="badge ok">フォロー中</span>`
+                  : `<button class="secondary" data-follow="${p.author_timeline_key}">+ フォロー</button>`) : ''}
+                <button class="secondary" data-copy="${p.manifest_key}">Post Key</button>
+              </div>
+            </div>
+            ${p.text ? `<div class="post-text">${escapeHtml(p.text)}</div>` : ''}
+            <div class="post-img-wrap" data-zoom="${imgSrc}">
+              ${imgSrc ? `<img src="${imgSrc}" loading="lazy" alt="illustration" />` : `<span class="hint">画像読み込み中...</span>`}
+            </div>
+            <div class="action-bar">
+              <button class="secondary ${likedByMe ? 'liked' : ''}" data-like="${p.manifest_key}">
+                ${likedByMe ? '♥ いいね済み' : '♡ いいね'} (${reactions.likes.length})
+              </button>
+              <button class="secondary" data-toggle-cmt="${p.post_id}">
+                💬 コメント (${reactions.comments.length})
+              </button>
+              <button class="secondary ${isFaved ? 'faved' : ''}" data-fav="${p.manifest_key}">
+                ${isFaved ? '★ お気に入り済み' : '☆ お気に入り'}
+              </button>
+            </div>
+            ${showComments ? `
+              <div class="comments-box">
+                ${reactions.comments.length === 0 ? '<div class="hint" style="margin-bottom:8px;">まだコメントはありません。</div>' : ''}
+                ${reactions.comments.map(c => `
+                  <div class="comment-item">
+                    <div class="comment-head">
+                      <strong>${escapeHtml(c.sender_name)}</strong>
+                      <span>${new Date(c.created_at * 1000).toLocaleTimeString()}</span>
+                    </div>
+                    <div>${escapeHtml(c.text)}</div>
+                  </div>
+                `).join('')}
+                <div class="row" style="margin-top:8px;">
+                  <input id="cmt-${p.post_id}" type="text" placeholder="コメントを書く..." style="margin:0" />
+                  <button data-send-cmt="${p.manifest_key}" data-post-id="${p.post_id}">送信</button>
+                </div>
+              </div>
+            ` : ''}
+            <div class="meta-bar">
+              <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${stage}</span>
+              <span class="badge">${p.main_mode || '-'}</span>
+              <span class="badge">Thumb ${thumbKb} KB</span>
+              <span class="badge">Main ${mainKb} KB (${p.main_chunk_count}ch)</span>
+              <span class="badge">${p.transport}</span>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    await init();
+    const initialStatusJson = await start_sns('WebUser', (evJson) => {
+      const msg = JSON.parse(evJson);
+      if (msg.type === 'status_changed') {
+        updateStatusUI(msg);
+      } else if (msg.type === 'post_added') {
+        postsMap.set(msg.post.manifest_key, msg.post);
+        renderTimeline();
+      } else if (msg.type === 'image_progress') {
+        for (const map of [postsMap, favoritesMap]) {
+          for (const p of map.values()) {
+            if (p.post_id === msg.post_id) {
+              p.main_received_chunks = msg.received_chunks;
+              p.is_complete = msg.is_complete;
+              p.transport = msg.transport;
+              if (msg.png_b64) p.main_png_b64 = msg.png_b64;
+            }
+          }
+        }
+        renderTimeline();
+      } else if (msg.type === 'reactions_updated') {
+        for (const map of [postsMap, favoritesMap]) {
+          const p = map.get(msg.manifest_key);
+          if (p) p.reactions = msg.reactions;
+        }
+        renderTimeline();
+      } else if (msg.type === 'favorites_updated') {
+        favoritesMap.clear();
+        msg.favorites.forEach(p => favoritesMap.set(p.manifest_key, p));
+        renderTimeline();
+      }
+    });
+    updateStatusUI(JSON.parse(initialStatusJson));
+
+    // UI Event Listeners
+    document.getElementById('post-image').addEventListener('change', (e) => {
+      const box = document.getElementById('preview-box');
+      const img = document.getElementById('preview-img');
+      if (e.target.files?.[0]) {
+        img.src = URL.createObjectURL(e.target.files[0]);
+        box.style.display = 'block';
+      } else {
+        box.style.display = 'none';
+      }
+    });
+
+    document.getElementById('prof-avatar').addEventListener('change', (e) => {
+      if (e.target.files?.[0]) {
+        const url = URL.createObjectURL(e.target.files[0]);
+        document.getElementById('prof-avatar-preview').innerHTML = `<img src="${url}" alt="preview" />`;
+      }
+    });
+
+    document.getElementById('copy-tl-btn').addEventListener('click', (e) => {
+      navigator.clipboard.writeText(document.getElementById('tl-key').textContent);
+      e.target.textContent = 'Copied!';
+      setTimeout(() => e.target.textContent = 'Copy', 1200);
+    });
+
+    document.getElementById('post-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('post-err');
+      const btn = document.getElementById('post-btn');
+      errEl.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'ブラウザ内で JXL エンコード中...';
+      try {
+        const file = document.getElementById('post-image').files[0];
+        const encoded = await encodePostImages(file);
+        btn.textContent = 'Veilid DHT へ投稿中...';
+        await publish_post(
+          document.getElementById('post-text').value,
+          encoded.thumb.bytes,
+          encoded.thumb.width,
+          encoded.thumb.height,
+          encoded.thumb.mode,
+          encoded.main.bytes,
+          encoded.main.width,
+          encoded.main.height,
+          encoded.main.mode,
+          document.getElementById('store-dht').checked
+        );
+        document.getElementById('post-text').value = '';
+        document.getElementById('post-image').value = '';
+        document.getElementById('preview-box').style.display = 'none';
+      } catch (err) {
+        errEl.textContent = String(err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Veilid に投稿';
+      }
+    });
+
+    async function handleSaveProfile(clearAvatar) {
+      const msg = document.getElementById('prof-msg');
+      msg.textContent = '保存中...';
+      try {
+        let avatarBytes = null;
+        if (!clearAvatar) {
+          const f = document.getElementById('prof-avatar').files[0];
+          if (f) avatarBytes = await encodeAvatarJxl(f);
+        }
+        await update_profile(
+          document.getElementById('prof-name').value,
+          document.getElementById('prof-bio').value,
+          avatarBytes,
+          clearAvatar
+        );
+        document.getElementById('prof-avatar').value = '';
+        msg.textContent = '保存しました';
+        setTimeout(() => msg.textContent = '', 2000);
+      } catch (err) {
+        msg.textContent = String(err);
+      }
+    }
+
+    document.getElementById('save-prof-btn').addEventListener('click', () => handleSaveProfile(false));
+    document.getElementById('clear-avatar-btn').addEventListener('click', () => handleSaveProfile(true));
+
+    document.getElementById('export-key-btn').addEventListener('click', () => {
+      const json = export_backup();
+      const blob = new Blob([json], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `moli-sns-backup-${(currentStatus?.author_name || 'user')}.json`;
+      a.click();
+    });
+
+    document.getElementById('import-key-file').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        await import_backup(text);
+        alert('アカウントの鍵と設定を復元しました！');
+      } catch (err) {
+        alert('復元に失敗しました: ' + err);
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    document.getElementById('follow-btn').addEventListener('click', async () => {
+      const errEl = document.getElementById('fetch-err');
+      errEl.textContent = '';
+      const key = document.getElementById('follow-key').value.trim();
+      if (!key) return;
+      try {
+        await follow_user(key);
+        document.getElementById('follow-key').value = '';
+      } catch (err) {
+        errEl.textContent = String(err);
+      }
+    });
+
+    document.getElementById('fetch-post-btn').addEventListener('click', async () => {
+      const errEl = document.getElementById('fetch-err');
+      errEl.textContent = '';
+      const key = document.getElementById('fetch-post-key').value.trim();
+      if (!key) return;
+      try {
+        await fetch_post_by_key(key);
+      } catch (err) {
+        errEl.textContent = String(err);
+      }
+    });
+
+    document.getElementById('tab-home').addEventListener('click', () => {
+      activeTab = 'home';
+      document.getElementById('tab-home').classList.add('active');
+      document.getElementById('tab-favs').classList.remove('active');
+      renderTimeline();
+    });
+
+    document.getElementById('tab-favs').addEventListener('click', () => {
+      activeTab = 'favs';
+      document.getElementById('tab-favs').classList.add('active');
+      document.getElementById('tab-home').classList.remove('active');
+      renderTimeline();
+    });
+
+    document.getElementById('refresh-btn').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = '更新中...';
+      try { await refresh_home(); } finally {
+        e.target.disabled = false;
+        e.target.textContent = '🔄 更新';
+      }
+    });
+
+    document.getElementById('following-list').addEventListener('click', (e) => {
+      const k = e.target.dataset.unfollow;
+      if (k) unfollow_user(k);
+    });
+
+    document.getElementById('timeline').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-like],[data-toggle-cmt],[data-fav],[data-send-cmt],[data-follow],[data-copy],[data-zoom]');
+      if (!btn) return;
+      if (btn.dataset.like) {
+        try { await send_reaction(btn.dataset.like, 'like', null); } catch (err) { alert(err); }
+      } else if (btn.dataset.toggleCmt) {
+        const pid = btn.dataset.toggleCmt;
+        if (openComments.has(pid)) openComments.delete(pid);
+        else openComments.add(pid);
+        renderTimeline();
+      } else if (btn.dataset.fav) {
+        toggle_favorite(btn.dataset.fav);
+      } else if (btn.dataset.sendCmt) {
+        const pid = btn.dataset.postId;
+        const input = document.getElementById('cmt-' + pid);
+        const text = input?.value.trim();
+        if (!text) return;
+        try {
+          await send_reaction(btn.dataset.sendCmt, 'comment', text);
+          input.value = '';
+        } catch (err) { alert(err); }
+      } else if (btn.dataset.follow) {
+        try { await follow_user(btn.dataset.follow); } catch (err) { alert(err); }
+      } else if (btn.dataset.copy) {
+        navigator.clipboard.writeText(btn.dataset.copy);
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Post Key', 1200);
+      } else if (btn.dataset.zoom) {
+        document.getElementById('lightbox-img').src = btn.dataset.zoom;
+        document.getElementById('lightbox').style.display = 'flex';
+      }
+    });
+
+    document.getElementById('lightbox').addEventListener('click', (e) => {
+      e.currentTarget.style.display = 'none';
+    });
+  </script>
+</body>
+</html>

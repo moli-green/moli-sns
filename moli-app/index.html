@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dewil — Veilid + JXL</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #181b24;
+      --surface2: #222634;
+      --border: #2e3446;
+      --text: #e6e8ef;
+      --muted: #9aa3b2;
+      --accent: #7c6df0;
+      --accent-hover: #6958e8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --like: #f472b6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: 10px; }
+    .badge {
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(52,211,153,0.4); }
+    .badge.warn { color: var(--warn); border-color: rgba(251,191,36,0.4); }
+    .status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.85rem; max-width: 100%; min-width: 0; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; }
+    #tl-wrap { max-width: 100%; }
+    #tl-key {
+      display: inline-block;
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    main {
+      max-width: 1160px;
+      margin: 20px auto;
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+    }
+    .bottom-nav { display: none; }
+    @media (max-width: 880px) {
+      header { padding: 10px 14px; }
+      #tl-key { max-width: 130px; }
+      main {
+        grid-template-columns: 1fr;
+        margin: 12px auto 84px;
+        padding: 0 12px;
+      }
+      .mobile-hidden { display: none !important; }
+      .tl-toolbar .tabs { display: none; }
+      .bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        background: var(--surface);
+        border-top: 1px solid var(--border);
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+        z-index: 50;
+      }
+      .bottom-nav button {
+        background: transparent;
+        color: var(--muted);
+        border: none;
+        border-radius: 8px;
+        padding: 6px 4px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+      }
+      .bottom-nav button .nav-ico { font-size: 1.15rem; line-height: 1.2; }
+      .bottom-nav button.active {
+        color: var(--accent);
+        background: rgba(124, 109, 240, 0.12);
+      }
+      button, input, textarea { min-height: 40px; }
+      button.secondary { min-height: 36px; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 0.98rem; display: flex; justify-content: space-between; align-items: center; }
+    textarea, input[type="text"] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font: inherit;
+      margin-bottom: 10px;
+    }
+    input[type="file"] { margin-bottom: 10px; width: 100%; font-size: 0.85rem; }
+    .preview-box {
+      margin-bottom: 10px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #090b10;
+      display: none;
+      max-height: 220px;
+      text-align: center;
+    }
+    .preview-box img { max-width: 100%; max-height: 220px; object-fit: contain; }
+    label.check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+      cursor: pointer;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 500;
+    }
+    button.secondary:hover { background: #2a2f40; }
+    button.liked { border-color: rgba(244, 114, 182, 0.5); color: var(--like); background: rgba(244, 114, 182, 0.12); }
+    button.faved { border-color: rgba(251, 191, 36, 0.55); color: var(--warn); background: rgba(251, 191, 36, 0.12); }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+    }
+    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .tl-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .post {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .post-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+    .author-wrap { display: flex; align-items: center; gap: 10px; }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #7c6df0, #ec4899);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: #fff;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .avatar.lg { width: 48px; height: 48px; font-size: 1.2rem; }
+    .post-author { font-weight: 700; }
+    .post-text { margin: 8px 0 12px; white-space: pre-wrap; }
+    .post-img-wrap {
+      position: relative;
+      background: #090b10;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 180px;
+      cursor: zoom-in;
+    }
+    .post-img-wrap img { max-width: 100%; max-height: 620px; display: block; }
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .meta-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .comments-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+    .comment-item { background: var(--surface2); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 0.86rem; }
+    .comment-head { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-bottom: 2px; }
+    .follow-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); gap: 8px; }
+    .follow-item:last-child { border-bottom: none; }
+    .error-msg { color: var(--err); font-size: 0.82rem; margin-top: 6px; }
+    .hint { color: var(--muted); font-size: 0.8rem; }
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      cursor: zoom-out;
+    }
+    .modal img { max-width: 96vw; max-height: 94vh; border-radius: 6px; }
+    .qr-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      max-width: 360px;
+      width: 92vw;
+      text-align: center;
+      cursor: default;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    .qr-box {
+      background: #ffffff;
+      padding: 12px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .qr-box svg { display: block; max-width: 220px; height: auto; }
+    .qr-key-text {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem;
+      word-break: break-all;
+      color: var(--muted);
+      background: var(--surface2);
+      padding: 8px 10px;
+      border-radius: 8px;
+      width: 100%;
+    }
+    #qr-video {
+      width: 100%;
+      max-height: 260px;
+      border-radius: 10px;
+      background: #000;
+      object-fit: cover;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Dewil</span>
+      <span class="badge">Desktop</span>
+      <span id="node-name" class="badge">...</span>
+    </div>
+    <div class="status-row">
+      <button class="secondary" id="lang-toggle-btn" title="Language">🌐 EN/JA</button>
+      <span id="att-badge" class="badge warn">...</span>
+      <span id="route-badge" class="badge">Route: -</span>
+      <span id="tl-wrap" style="display:none;">
+        <span data-i18n="my_timeline_key">My Timeline Key</span>: <code id="tl-key" class="mono"></code>
+        <button class="secondary" id="copy-tl-btn" data-i18n="copy">Copy</button>
+        <button class="secondary" id="qr-tl-btn" data-i18n="qr_btn">QR</button>
+      </span>
+    </div>
+  </header>
+
+  <main>
+    <section id="sidebar-col">
+      <div class="card" id="card-compose">
+        <h2 data-i18n="compose_title">イラストを投稿</h2>
+        <form id="post-form">
+          <textarea id="post-text" rows="3" data-i18n-placeholder="caption_placeholder" placeholder="キャプションを入力..."></textarea>
+          <input id="post-image" type="file" accept="image/*" required />
+          <div id="preview-box" class="preview-box"><img id="preview-img" /></div>
+          <label class="check">
+            <input id="store-dht" type="checkbox" checked />
+            <span data-i18n="store_dht_label">main 画像も DHT に保存する（オフラインでも閲覧可）</span>
+          </label>
+          <button id="post-btn" type="submit" style="width:100%" disabled data-i18n="waiting_veilid">Veilid 接続待機中...</button>
+          <div id="post-err" class="error-msg"></div>
+        </form>
+      </div>
+
+      <div class="card" id="card-profile">
+        <h2 data-i18n="profile_title">プロフィール &amp; 鍵バックアップ</h2>
+        <div class="row" style="margin-bottom:10px;">
+          <div id="prof-avatar-preview" class="avatar lg">?</div>
+          <div style="flex:1;">
+            <input id="prof-avatar" type="file" accept="image/*" style="margin-bottom:4px;" />
+            <div class="hint" data-i18n="avatar_hint">アイコン画像（128x128 JXL へ変換）</div>
+          </div>
+        </div>
+        <input id="prof-name" type="text" data-i18n-placeholder="name_placeholder" placeholder="表示名" />
+        <textarea id="prof-bio" rows="2" data-i18n-placeholder="bio_placeholder" placeholder="自己紹介・描いているジャンルなど..."></textarea>
+        <div class="row" style="margin-bottom:10px;">
+          <button class="secondary" id="save-prof-btn" data-i18n="save_profile">プロフィールを保存</button>
+          <button id="clear-avatar-btn" class="secondary" style="display:none;" data-i18n="clear_avatar">アイコン削除</button>
+          <span id="prof-msg" class="hint"></span>
+        </div>
+        <div class="row" style="padding-top:8px; border-top:1px solid var(--border);">
+          <button class="secondary" id="export-key-btn" data-i18n="export_key">🔑 鍵バックアップ</button>
+          <label class="secondary" style="padding:5px 10px; border-radius:8px; cursor:pointer; font-size:0.78rem; background:var(--surface2); border:1px solid var(--border);">
+            <span data-i18n="import_key">📥 鍵を復元</span>
+            <input id="import-key-file" type="file" accept=".json" style="display:none;" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card" id="card-follow">
+        <h2 data-i18n="follow_title">フォロー &amp; 取得</h2>
+        <p class="hint" data-i18n="follow_hint">相手の Timeline Key でフォロー、または Post Key で単発取得できます。</p>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="follow-key" type="text" placeholder="Timeline DHT Key (VLD0:...)" style="margin:0" />
+          <button class="secondary" id="scan-follow-btn" title="Scan QR">📷</button>
+          <button id="follow-btn" data-i18n="follow_btn">フォロー</button>
+        </div>
+        <div class="row">
+          <input id="fetch-post-key" type="text" placeholder="Post DHT Key (VLD0:...)" style="margin:0" />
+          <button class="secondary" id="scan-post-btn" title="Scan QR">📷</button>
+          <button class="secondary" id="fetch-post-btn" data-i18n="fetch_post_btn">単発取得</button>
+        </div>
+        <div id="fetch-err" class="error-msg"></div>
+        <div id="following-list" style="margin-top:12px;"></div>
+      </div>
+    </section>
+
+    <section id="timeline-col">
+      <div class="tl-toolbar">
+        <div class="tabs">
+          <button id="tab-home" class="tab-btn active" data-i18n="tab_home">🏠 ホーム</button>
+          <button id="tab-favs" class="tab-btn"><span data-i18n="tab_favs">⭐ お気に入り</span> (<span id="fav-count">0</span>)</button>
+        </div>
+        <button class="secondary" id="refresh-btn" data-i18n="refresh_btn">🔄 更新</button>
+      </div>
+      <div id="timeline"></div>
+    </section>
+  </main>
+
+  <div id="lightbox" class="modal">
+    <img id="lightbox-img" />
+  </div>
+
+  <div id="qr-modal" class="modal">
+    <div class="qr-card">
+      <h2 id="qr-title" style="margin:0;">QR</h2>
+      <div id="qr-svg" class="qr-box"></div>
+      <div id="qr-key-text" class="qr-key-text"></div>
+      <div class="row" style="width:100%; justify-content:center;">
+        <button class="secondary" id="qr-copy-btn" data-i18n="copy">コピー</button>
+        <button id="qr-close-btn" data-i18n="close_btn">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="qr-scan-modal" class="modal">
+    <div class="qr-card">
+      <h2 id="qr-scan-title" style="margin:0;" data-i18n="qr_scan_title">QRコードを読み取る</h2>
+      <video id="qr-video" playsinline autoplay muted></video>
+      <div id="qr-scan-status" class="hint"></div>
+      <div class="row" style="width:100%; justify-content:center;">
+        <label class="secondary" style="padding:6px 12px; border-radius:8px; cursor:pointer; font-size:0.82rem; background:var(--surface2); border:1px solid var(--border);">
+          <span data-i18n="qr_pick_image">🖼 画像から読み取る</span>
+          <input id="qr-file-input" type="file" accept="image/*" capture="environment" style="display:none;" />
+        </label>
+        <button id="qr-scan-close-btn" data-i18n="close_btn">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="bottom-nav" id="bottom-nav">
+    <button data-nav="home" class="active"><span class="nav-ico">🏠</span><span data-i18n="nav_home">ホーム</span></button>
+    <button data-nav="compose"><span class="nav-ico">✏️</span><span data-i18n="nav_compose">投稿</span></button>
+    <button data-nav="favs"><span class="nav-ico">⭐</span><span data-i18n="nav_favs">お気に入り</span></button>
+    <button data-nav="settings"><span class="nav-ico">👤</span><span data-i18n="nav_settings">設定</span></button>
+  </nav>
+
+  <script type="module">
+    import { invoke } from '@tauri-apps/api/core';
+    import { listen } from '@tauri-apps/api/event';
+    import jsQR from 'jsqr';
+    import { encodePostImages, encodeAvatarJxl } from './src/jxl_browser.js';
+    import { renderQrSvg } from './src/qr.js';
+
+    const I18N = {
+      ja: {
+        my_timeline_key: 'My Timeline Key',
+        copy: 'コピー',
+        copied: 'コピー済み',
+        compose_title: 'イラストを投稿',
+        caption_placeholder: 'キャプションを入力...',
+        store_dht_label: 'main 画像も DHT に保存する（オフラインでも閲覧可）',
+        waiting_veilid: 'Veilid 接続待機中...',
+        post_btn: 'Veilid に投稿',
+        encoding_jxl: 'JXL エンコード中...',
+        publishing_dht: 'Veilid DHT へ投稿中...',
+        profile_title: 'プロフィール & 鍵バックアップ',
+        avatar_hint: 'アイコン画像（128x128 JXL へ変換）',
+        name_placeholder: '表示名',
+        bio_placeholder: '自己紹介・描いているジャンルなど...',
+        save_profile: 'プロフィールを保存',
+        saving: '保存中...',
+        saved: '保存しました',
+        clear_avatar: 'アイコン削除',
+        export_key: '🔑 鍵バックアップ',
+        import_key: '📥 鍵を復元',
+        restore_ok: 'アカウントの鍵と設定を復元しました！',
+        restore_err: '復元に失敗しました: ',
+        follow_title: 'フォロー & 取得',
+        follow_hint: '相手の Timeline Key でフォロー、または Post Key で単発取得できます。',
+        follow_btn: 'フォロー',
+        fetch_post_btn: '単発取得',
+        no_following: 'フォロー中のユーザーはいません。',
+        unfollow: '解除',
+        following_badge: 'フォロー中',
+        follow_plus: '+ フォロー',
+        tab_home: '🏠 ホーム',
+        tab_favs: '⭐ お気に入り',
+        refresh_btn: '🔄 更新',
+        refreshing: '更新中...',
+        nav_home: 'ホーム',
+        nav_compose: '投稿',
+        nav_favs: 'お気に入り',
+        nav_settings: '設定',
+        empty_home: 'まだ投稿がありません。左からイラストを投稿するか、他の人の Timeline Key をフォローしてください。',
+        empty_favs: 'お気に入りに保存した投稿はまだありません。',
+        loading_img: '画像読み込み中...',
+        like_done: '♥ いいね済み',
+        like: '♡ いいね',
+        comment: '💬 コメント',
+        fav_done: '★ お気に入り済み',
+        fav: '☆ お気に入り',
+        no_comments: 'まだコメントはありません。',
+        comment_placeholder: 'コメントを書く...',
+        send: '送信',
+        untrusted_show: '👁 フォロー外のコメントが {n} 件あります（クリックして表示）',
+        untrusted_hide: '🙈 フォロー外のコメントを隠す',
+        post_key: 'Post Key',
+        qr_btn: 'QR',
+        close_btn: '閉じる',
+        qr_scan_title: 'QRコードを読み取る',
+        qr_scan_timeline: 'Timeline Key の QR を読み取る',
+        qr_scan_post: 'Post Key の QR を読み取る',
+        qr_pick_image: '🖼 画像から読み取る',
+        qr_camera_hint: 'カメラに QR コードをかざしてください',
+        qr_camera_unavail: 'カメラを利用できません。下の「画像から読み取る」をお試しください。',
+        qr_not_found: '画像から QR コードを検出できませんでした。',
+        ready_suffix: ' (準備完了)',
+        route_ready: 'PrivateRoute: 準備完了',
+        route_pending: 'PrivateRoute: 待機中',
+      },
+      en: {
+        my_timeline_key: 'My Timeline Key',
+        copy: 'Copy',
+        copied: 'Copied!',
+        compose_title: 'Post Illustration',
+        caption_placeholder: 'Write a caption...',
+        store_dht_label: 'Also store main image in DHT (viewable offline)',
+        waiting_veilid: 'Waiting for Veilid...',
+        post_btn: 'Publish to Veilid',
+        encoding_jxl: 'Encoding JXL...',
+        publishing_dht: 'Publishing to DHT...',
+        profile_title: 'Profile & Key Backup',
+        avatar_hint: 'Avatar image (converted to 128x128 JXL)',
+        name_placeholder: 'Display name',
+        bio_placeholder: 'Bio / art genres...',
+        save_profile: 'Save Profile',
+        saving: 'Saving...',
+        saved: 'Saved',
+        clear_avatar: 'Remove Avatar',
+        export_key: '🔑 Backup Keys',
+        import_key: '📥 Restore Keys',
+        restore_ok: 'Account keys and settings restored!',
+        restore_err: 'Restore failed: ',
+        follow_title: 'Follow & Fetch',
+        follow_hint: 'Follow by Timeline Key or fetch a single post by Post Key.',
+        follow_btn: 'Follow',
+        fetch_post_btn: 'Fetch Post',
+        no_following: 'Not following anyone yet.',
+        unfollow: 'Unfollow',
+        following_badge: 'Following',
+        follow_plus: '+ Follow',
+        tab_home: '🏠 Home',
+        tab_favs: '⭐ Favorites',
+        refresh_btn: '🔄 Refresh',
+        refreshing: 'Refreshing...',
+        nav_home: 'Home',
+        nav_compose: 'Post',
+        nav_favs: 'Favorites',
+        nav_settings: 'Settings',
+        empty_home: 'No posts yet. Publish an illustration or follow someone by their Timeline Key.',
+        empty_favs: 'No favorite posts yet.',
+        loading_img: 'Loading image...',
+        like_done: '♥ Liked',
+        like: '♡ Like',
+        comment: '💬 Comments',
+        fav_done: '★ Favorited',
+        fav: '☆ Favorite',
+        no_comments: 'No comments yet.',
+        comment_placeholder: 'Write a comment...',
+        send: 'Send',
+        untrusted_show: '👁 {n} comment(s) from non-followed users (click to show)',
+        untrusted_hide: '🙈 Hide non-followed comments',
+        post_key: 'Post Key',
+        qr_btn: 'QR',
+        close_btn: 'Close',
+        qr_scan_title: 'Scan QR Code',
+        qr_scan_timeline: 'Scan Timeline Key QR',
+        qr_scan_post: 'Scan Post Key QR',
+        qr_pick_image: '🖼 Pick Image',
+        qr_camera_hint: 'Point your camera at a QR code',
+        qr_camera_unavail: 'Camera unavailable. Try "Pick Image" below.',
+        qr_not_found: 'No QR code detected in the selected image.',
+        ready_suffix: ' (Ready)',
+        route_ready: 'PrivateRoute: Ready',
+        route_pending: 'PrivateRoute: Pending',
+      },
+    };
+
+    let currentLang = localStorage.getItem('moli_lang')
+      || (navigator.language && navigator.language.toLowerCase().startsWith('ja') ? 'ja' : 'en');
+    if (!I18N[currentLang]) currentLang = 'en';
+
+    function t(key) {
+      return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
+    }
+
+    function applyI18n() {
+      document.documentElement.lang = currentLang;
+      document.getElementById('lang-toggle-btn').textContent = currentLang === 'ja' ? '🌐 EN' : '🌐 日本語';
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        el.textContent = t(el.dataset.i18n);
+      });
+      document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        el.placeholder = t(el.dataset.i18nPlaceholder);
+      });
+      if (currentStatus) updateStatusUI(currentStatus);
+      else renderTimeline();
+    }
+
+    const postsMap = new Map();
+    const favoritesMap = new Map();
+    const imageCache = new Map();
+    let activeTab = 'home';
+    let mobileView = 'home'; // 'home' | 'compose' | 'favs' | 'settings'
+    const openComments = new Set();
+    const revealedUntrusted = new Set();
+    let currentStatus = null;
+
+    function updateMobileLayout() {
+      const sidebar = document.getElementById('sidebar-col');
+      const timelineCol = document.getElementById('timeline-col');
+      const cardCompose = document.getElementById('card-compose');
+      const cardProfile = document.getElementById('card-profile');
+      const cardFollow = document.getElementById('card-follow');
+
+      const showTimeline = mobileView === 'home' || mobileView === 'favs';
+      timelineCol.classList.toggle('mobile-hidden', !showTimeline);
+      sidebar.classList.toggle('mobile-hidden', showTimeline);
+      cardCompose.classList.toggle('mobile-hidden', mobileView !== 'compose');
+      cardProfile.classList.toggle('mobile-hidden', mobileView !== 'settings');
+      cardFollow.classList.toggle('mobile-hidden', mobileView !== 'settings');
+
+      document.querySelectorAll('#bottom-nav button').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.nav === mobileView);
+      });
+
+      if (mobileView === 'home' || mobileView === 'favs') {
+        activeTab = mobileView;
+        document.getElementById('tab-home').classList.toggle('active', activeTab === 'home');
+        document.getElementById('tab-favs').classList.toggle('active', activeTab === 'favs');
+        renderTimeline();
+      }
+    }
+
+    function escapeHtml(s) {
+      return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function renderAvatarInner(name, pngB64) {
+      if (pngB64) return `<img src="data:image/png;base64,${pngB64}" alt="avatar" />`;
+      return escapeHtml((name || '?').slice(0, 1).toUpperCase());
+    }
+
+    async function ensureCachedImage(filename) {
+      if (!filename || imageCache.has(filename)) return;
+      imageCache.set(filename, null);
+      try {
+        const b64 = await invoke('read_image_b64', { filename });
+        imageCache.set(filename, 'data:image/png;base64,' + b64);
+        renderTimeline();
+      } catch (_) {}
+    }
+
+    function resolvePostImageSrc(p) {
+      if (p.main_url) {
+        if (imageCache.get(p.main_url)) return imageCache.get(p.main_url);
+        ensureCachedImage(p.main_url);
+      }
+      if (p.main_png_b64) return 'data:image/png;base64,' + p.main_png_b64;
+      if (p.thumb_url) {
+        if (imageCache.get(p.thumb_url)) return imageCache.get(p.thumb_url);
+        ensureCachedImage(p.thumb_url);
+      }
+      if (p.thumb_png_b64) return 'data:image/png;base64,' + p.thumb_png_b64;
+      return '';
+    }
+
+    function updateStatusUI(st) {
+      currentStatus = st;
+      document.getElementById('node-name').textContent = st.author_name;
+      if (document.activeElement !== document.getElementById('prof-name')) {
+        document.getElementById('prof-name').value = st.author_name || '';
+      }
+      if (document.activeElement !== document.getElementById('prof-bio')) {
+        document.getElementById('prof-bio').value = st.bio || '';
+      }
+      if (!document.getElementById('prof-avatar').files.length) {
+        document.getElementById('prof-avatar-preview').innerHTML = renderAvatarInner(st.author_name, st.avatar_png_b64);
+      }
+      document.getElementById('clear-avatar-btn').style.display = st.avatar_png_b64 ? 'inline-block' : 'none';
+
+      const att = document.getElementById('att-badge');
+      att.textContent = st.attachment_state + (st.public_internet_ready ? t('ready_suffix') : '');
+      att.className = 'badge ' + (st.public_internet_ready ? 'ok' : 'warn');
+
+      const postBtn = document.getElementById('post-btn');
+      if (st.public_internet_ready) {
+        postBtn.disabled = false;
+        postBtn.textContent = t('post_btn');
+      } else {
+        postBtn.textContent = t('waiting_veilid');
+      }
+
+      const rb = document.getElementById('route-badge');
+      rb.textContent = st.route_ready ? t('route_ready') : t('route_pending');
+      rb.className = 'badge ' + (st.route_ready ? 'ok' : '');
+
+      if (st.timeline_key) {
+        document.getElementById('tl-wrap').style.display = 'inline';
+        document.getElementById('tl-key').textContent = st.timeline_key;
+      }
+
+      renderFollowing(st.following || []);
+      renderTimeline();
+    }
+
+    function renderFollowing(list) {
+      const el = document.getElementById('following-list');
+      if (list.length === 0) {
+        el.innerHTML = `<div class="hint">${t('no_following')}</div>`;
+        return;
+      }
+      el.innerHTML = list.map(u => `
+        <div class="follow-item">
+          <div class="row">
+            <div class="avatar">${renderAvatarInner(u.author_name, u.avatar_png_b64)}</div>
+            <div>
+              <div style="font-weight:600; font-size:0.88rem;">${escapeHtml(u.author_name)}</div>
+              <div class="hint">${escapeHtml(u.bio || '')}</div>
+            </div>
+          </div>
+          <button class="secondary" data-unfollow="${u.timeline_key}">${t('unfollow')}</button>
+        </div>
+      `).join('');
+    }
+
+    function isFollowing(tlKey) {
+      if (!tlKey || !currentStatus) return false;
+      if (currentStatus.timeline_key === tlKey) return true;
+      return (currentStatus.following || []).some(u => u.timeline_key === tlKey);
+    }
+
+    function isTrustedComment(c, post, myNodeId) {
+      if (myNodeId && c.sender_id === myNodeId) return true;
+      if (post.author_timeline_key && c.sender_timeline_key === post.author_timeline_key) return true;
+      if (c.sender_timeline_key && isFollowing(c.sender_timeline_key)) return true;
+      return false;
+    }
+
+    function renderCommentItem(c) {
+      return `
+        <div class="comment-item">
+          <div class="comment-head">
+            <strong>${escapeHtml(c.sender_name)}</strong>
+            <span>${new Date(c.created_at * 1000).toLocaleTimeString()}</span>
+          </div>
+          <div>${escapeHtml(c.text)}</div>
+        </div>
+      `;
+    }
+
+    function renderCommentsSection(p, myNodeId) {
+      const all = (p.reactions && p.reactions.comments) || [];
+      if (all.length === 0) {
+        return `<div class="hint" style="margin-bottom:8px;">${t('no_comments')}</div>`;
+      }
+      const trusted = all.filter(c => isTrustedComment(c, p, myNodeId));
+      const untrusted = all.filter(c => !isTrustedComment(c, p, myNodeId));
+      const revealed = revealedUntrusted.has(p.post_id);
+      let html = trusted.map(renderCommentItem).join('');
+      if (untrusted.length > 0) {
+        if (revealed) {
+          html += `<button class="secondary" style="margin:6px 0;" data-toggle-untrusted="${p.post_id}">${t('untrusted_hide')}</button>`;
+          html += untrusted.map(renderCommentItem).join('');
+        } else {
+          const label = t('untrusted_show').replace('{n}', String(untrusted.length));
+          html += `<button class="secondary" style="margin:6px 0; width:100%;" data-toggle-untrusted="${p.post_id}">${label}</button>`;
+        }
+      }
+      return html;
+    }
+
+    function renderCommentsBox(p, myNodeId) {
+      if (!openComments.has(p.post_id)) return '';
+      return `
+        <div class="comments-box">
+          ${renderCommentsSection(p, myNodeId)}
+          <div class="row" style="margin-top:8px;">
+            <input id="cmt-${p.post_id}" type="text" placeholder="${t('comment_placeholder')}" style="margin:0" />
+            <button data-send-cmt="${p.manifest_key}" data-post-id="${p.post_id}">${t('send')}</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function updatePostComments(postId) {
+      const wrap = document.getElementById('cmt-wrap-' + postId);
+      if (!wrap) { renderTimeline(); return; }
+      const source = activeTab === 'favs' ? favoritesMap.values() : postsMap.values();
+      const post = Array.from(source).find(p => p.post_id === postId);
+      if (!post) return;
+      const myNodeId = currentStatus ? currentStatus.node_id : null;
+      wrap.innerHTML = renderCommentsBox(post, myNodeId);
+    }
+
+    function renderTimeline() {
+      document.getElementById('fav-count').textContent = favoritesMap.size;
+      const container = document.getElementById('timeline');
+      const source = activeTab === 'favs' ? favoritesMap.values() : postsMap.values();
+      const items = Array.from(source).sort((a, b) => b.created_at - a.created_at);
+      if (items.length === 0) {
+        const emptyMsg = activeTab === 'favs' ? t('empty_favs') : t('empty_home');
+        container.innerHTML = `<div class="card hint">${emptyMsg}</div>`;
+        return;
+      }
+      const myNodeId = currentStatus ? currentStatus.node_id : null;
+
+      container.innerHTML = items.map(p => {
+        const imgSrc = resolvePostImageSrc(p);
+        const stage = p.is_complete
+          ? 'Complete'
+          : ((p.main_url || p.main_png_b64) ? `Progressive (${p.main_received_chunks}/${p.main_chunk_count})` : `Thumb (${p.main_received_chunks}/${p.main_chunk_count})`);
+        const thumbKb = (p.thumb_bytes / 1024).toFixed(1);
+        const mainKb = p.main_bytes ? (p.main_bytes / 1024).toFixed(1) : '-';
+        const reactions = p.reactions || { likes: [], comments: [] };
+        const likedByMe = myNodeId && reactions.likes.some(l => l.sender_id === myNodeId);
+        const isFaved = favoritesMap.has(p.manifest_key);
+        const showComments = openComments.has(p.post_id);
+        const canFollow = p.author_timeline_key && (!currentStatus || currentStatus.timeline_key !== p.author_timeline_key);
+        const following = isFollowing(p.author_timeline_key);
+
+        return `
+          <article class="post" id="post-${p.post_id}">
+            <div class="post-head">
+              <div class="author-wrap">
+                <div class="avatar">${renderAvatarInner(p.author_name, p.author_avatar_png_b64)}</div>
+                <div>
+                  <div class="post-author">${escapeHtml(p.author_name)}</div>
+                  <div class="hint">${new Date(p.created_at * 1000).toLocaleString()}</div>
+                </div>
+              </div>
+              <div class="row">
+                ${canFollow ? (following
+                  ? `<span class="badge ok">${t('following_badge')}</span>`
+                  : `<button class="secondary" data-follow="${p.author_timeline_key}">${t('follow_plus')}</button>`) : ''}
+                <button class="secondary" data-copy="${p.manifest_key}">${t('post_key')}</button>
+                <button class="secondary" data-qr="${p.manifest_key}">${t('qr_btn')}</button>
+              </div>
+            </div>
+            ${p.text ? `<div class="post-text">${escapeHtml(p.text)}</div>` : ''}
+            <div class="post-img-wrap" data-zoom="${imgSrc}">
+              ${imgSrc ? `<img src="${imgSrc}" loading="lazy" alt="illustration" />` : `<span class="hint">${t('loading_img')}</span>`}
+            </div>
+            <div class="action-bar">
+              <button class="secondary ${likedByMe ? 'liked' : ''}" data-like="${p.manifest_key}">
+                ${likedByMe ? t('like_done') : t('like')} (${reactions.likes.length})
+              </button>
+              <button class="secondary" data-toggle-cmt="${p.post_id}">
+                ${t('comment')} (${reactions.comments.length})
+              </button>
+              <button class="secondary ${isFaved ? 'faved' : ''}" data-fav="${p.manifest_key}">
+                ${isFaved ? t('fav_done') : t('fav')}
+              </button>
+            </div>
+            <div id="cmt-wrap-${p.post_id}">${renderCommentsBox(p, myNodeId)}</div>
+            <div class="meta-bar">
+              <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${stage}</span>
+              <span class="badge">${p.main_mode || '-'}</span>
+              <span class="badge">Thumb ${thumbKb} KB</span>
+              <span class="badge">Main ${mainKb} KB (${p.main_chunk_count}ch)</span>
+              <span class="badge">${p.transport}</span>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    async function bootstrap() {
+      await listen('moli-event', (event) => {
+        const msg = event.payload;
+        if (msg.type === 'status_changed') {
+          updateStatusUI(msg);
+        } else if (msg.type === 'post_added') {
+          postsMap.set(msg.post.manifest_key, msg.post);
+          renderTimeline();
+        } else if (msg.type === 'image_progress') {
+          for (const map of [postsMap, favoritesMap]) {
+            for (const p of map.values()) {
+              if (p.post_id === msg.post_id) {
+                p.main_received_chunks = msg.received_chunks;
+                p.is_complete = msg.is_complete;
+                p.transport = msg.transport;
+                if (msg.main_url) {
+                  p.main_url = msg.main_url;
+                  p.main_png_b64 = null;
+                } else if (msg.png_b64) {
+                  p.main_png_b64 = msg.png_b64;
+                }
+              }
+            }
+          }
+          renderTimeline();
+        } else if (msg.type === 'reactions_updated') {
+          for (const map of [postsMap, favoritesMap]) {
+            const p = map.get(msg.manifest_key);
+            if (p) p.reactions = msg.reactions;
+          }
+          renderTimeline();
+        } else if (msg.type === 'favorites_updated') {
+          favoritesMap.clear();
+          msg.favorites.forEach(p => favoritesMap.set(p.manifest_key, p));
+          renderTimeline();
+        }
+      });
+
+      // Wait briefly until VeilidNode finishes starting
+      for (let i = 0; i < 30; i++) {
+        try {
+          const [st, posts, favs] = await Promise.all([
+            invoke('get_status'),
+            invoke('list_posts'),
+            invoke('list_favorites'),
+          ]);
+          posts.forEach(p => postsMap.set(p.manifest_key, p));
+          favs.forEach(p => favoritesMap.set(p.manifest_key, p));
+          updateStatusUI(st);
+          break;
+        } catch (_) {
+          await new Promise(r => setTimeout(r, 300));
+        }
+      }
+    }
+
+    document.getElementById('post-image').addEventListener('change', (e) => {
+      const box = document.getElementById('preview-box');
+      const img = document.getElementById('preview-img');
+      if (e.target.files?.[0]) {
+        img.src = URL.createObjectURL(e.target.files[0]);
+        box.style.display = 'block';
+      } else {
+        box.style.display = 'none';
+      }
+    });
+
+    document.getElementById('prof-avatar').addEventListener('change', (e) => {
+      if (e.target.files?.[0]) {
+        const url = URL.createObjectURL(e.target.files[0]);
+        document.getElementById('prof-avatar-preview').innerHTML = `<img src="${url}" alt="preview" />`;
+      }
+    });
+
+    document.getElementById('lang-toggle-btn').addEventListener('click', () => {
+      currentLang = currentLang === 'ja' ? 'en' : 'ja';
+      localStorage.setItem('moli_lang', currentLang);
+      applyI18n();
+    });
+
+    document.getElementById('copy-tl-btn').addEventListener('click', (e) => {
+      navigator.clipboard.writeText(document.getElementById('tl-key').textContent);
+      e.target.textContent = t('copied');
+      setTimeout(() => e.target.textContent = t('copy'), 1200);
+    });
+
+    document.getElementById('post-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('post-err');
+      const btn = document.getElementById('post-btn');
+      errEl.textContent = '';
+      btn.disabled = true;
+      btn.textContent = t('encoding_jxl');
+      try {
+        const file = document.getElementById('post-image').files[0];
+        const encoded = await encodePostImages(file);
+        btn.textContent = t('publishing_dht');
+        await invoke('publish_post', {
+          text: document.getElementById('post-text').value,
+          thumbJxl: encoded.thumb.bytes,
+          thumbW: encoded.thumb.width,
+          thumbH: encoded.thumb.height,
+          thumbMode: encoded.thumb.mode,
+          mainJxl: encoded.main.bytes,
+          mainW: encoded.main.width,
+          mainH: encoded.main.height,
+          mainMode: encoded.main.mode,
+          storeInDht: document.getElementById('store-dht').checked,
+        });
+        document.getElementById('post-text').value = '';
+        document.getElementById('post-image').value = '';
+        document.getElementById('preview-box').style.display = 'none';
+        mobileView = 'home';
+        updateMobileLayout();
+      } catch (err) {
+        errEl.textContent = String(err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = t('post_btn');
+      }
+    });
+
+    async function handleSaveProfile(clearAvatar) {
+      const msg = document.getElementById('prof-msg');
+      msg.textContent = t('saving');
+      try {
+        let avatarJxl = null;
+        if (!clearAvatar) {
+          const f = document.getElementById('prof-avatar').files[0];
+          if (f) avatarJxl = await encodeAvatarJxl(f);
+        }
+        await invoke('update_profile', {
+          authorName: document.getElementById('prof-name').value,
+          bio: document.getElementById('prof-bio').value,
+          avatarJxl,
+          clearAvatar,
+        });
+        document.getElementById('prof-avatar').value = '';
+        msg.textContent = t('saved');
+        setTimeout(() => msg.textContent = '', 2000);
+      } catch (err) {
+        msg.textContent = String(err);
+      }
+    }
+
+    document.getElementById('save-prof-btn').addEventListener('click', () => handleSaveProfile(false));
+    document.getElementById('clear-avatar-btn').addEventListener('click', () => handleSaveProfile(true));
+
+    document.getElementById('export-key-btn').addEventListener('click', async () => {
+      const json = await invoke('export_backup');
+      const blob = new Blob([json], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `moli-sns-backup-${(currentStatus?.author_name || 'user')}.json`;
+      a.click();
+    });
+
+    document.getElementById('import-key-file').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const json = await file.text();
+        await invoke('import_backup', { json });
+        alert(t('restore_ok'));
+      } catch (err) {
+        alert(t('restore_err') + err);
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    document.getElementById('follow-btn').addEventListener('click', async () => {
+      const errEl = document.getElementById('fetch-err');
+      errEl.textContent = '';
+      const key = document.getElementById('follow-key').value.trim();
+      if (!key) return;
+      try {
+        await invoke('follow_user', { key });
+        document.getElementById('follow-key').value = '';
+      } catch (err) {
+        errEl.textContent = String(err);
+      }
+    });
+
+    document.getElementById('fetch-post-btn').addEventListener('click', async () => {
+      const errEl = document.getElementById('fetch-err');
+      errEl.textContent = '';
+      const key = document.getElementById('fetch-post-key').value.trim();
+      if (!key) return;
+      try {
+        await invoke('fetch_post_by_key', { key });
+      } catch (err) {
+        errEl.textContent = String(err);
+      }
+    });
+
+    document.getElementById('tab-home').addEventListener('click', () => {
+      mobileView = 'home';
+      updateMobileLayout();
+    });
+
+    document.getElementById('tab-favs').addEventListener('click', () => {
+      mobileView = 'favs';
+      updateMobileLayout();
+    });
+
+    document.getElementById('bottom-nav').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-nav]');
+      if (!btn) return;
+      mobileView = btn.dataset.nav;
+      updateMobileLayout();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    document.getElementById('refresh-btn').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = t('refreshing');
+      try { await invoke('refresh_home'); } finally {
+        e.target.disabled = false;
+        e.target.textContent = t('refresh_btn');
+      }
+    });
+
+    document.getElementById('following-list').addEventListener('click', (e) => {
+      const k = e.target.dataset.unfollow;
+      if (k) invoke('unfollow_user', { key: k });
+    });
+
+    document.getElementById('timeline').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-like],[data-toggle-cmt],[data-toggle-untrusted],[data-fav],[data-send-cmt],[data-follow],[data-copy],[data-qr],[data-zoom]');
+      if (!btn) return;
+      if (btn.dataset.like) {
+        try { await invoke('send_reaction', { manifestKey: btn.dataset.like, kind: 'like', text: null }); } catch (err) { alert(err); }
+      } else if (btn.dataset.toggleCmt) {
+        const pid = btn.dataset.toggleCmt;
+        if (openComments.has(pid)) openComments.delete(pid);
+        else openComments.add(pid);
+        updatePostComments(pid);
+      } else if (btn.dataset.toggleUntrusted) {
+        const pid = btn.dataset.toggleUntrusted;
+        if (revealedUntrusted.has(pid)) revealedUntrusted.delete(pid);
+        else revealedUntrusted.add(pid);
+        updatePostComments(pid);
+      } else if (btn.dataset.fav) {
+        await invoke('toggle_favorite', { key: btn.dataset.fav });
+      } else if (btn.dataset.sendCmt) {
+        const pid = btn.dataset.postId;
+        const input = document.getElementById('cmt-' + pid);
+        const text = input?.value.trim();
+        if (!text) return;
+        try {
+          await invoke('send_reaction', { manifestKey: btn.dataset.sendCmt, kind: 'comment', text });
+          input.value = '';
+        } catch (err) { alert(err); }
+      } else if (btn.dataset.follow) {
+        try { await invoke('follow_user', { key: btn.dataset.follow }); } catch (err) { alert(err); }
+      } else if (btn.dataset.copy) {
+        navigator.clipboard.writeText(btn.dataset.copy);
+        btn.textContent = t('copied');
+        setTimeout(() => btn.textContent = t('post_key'), 1200);
+      } else if (btn.dataset.qr) {
+        openQrModal(t('post_key'), btn.dataset.qr);
+      } else if (btn.dataset.zoom) {
+        document.getElementById('lightbox-img').src = btn.dataset.zoom;
+        document.getElementById('lightbox').style.display = 'flex';
+      }
+    });
+
+    document.getElementById('lightbox').addEventListener('click', (e) => {
+      e.currentTarget.style.display = 'none';
+    });
+
+    // --- QR Code Display & Scan ---
+    let currentQrKey = '';
+    function openQrModal(title, key) {
+      if (!key) return;
+      currentQrKey = key;
+      document.getElementById('qr-title').textContent = title;
+      document.getElementById('qr-svg').innerHTML = renderQrSvg(key, 220);
+      document.getElementById('qr-key-text').textContent = key;
+      document.getElementById('qr-copy-btn').textContent = t('copy');
+      document.getElementById('qr-modal').style.display = 'flex';
+    }
+
+    document.getElementById('qr-tl-btn').addEventListener('click', () => {
+      const key = document.getElementById('tl-key').textContent.trim();
+      openQrModal(t('my_timeline_key'), key);
+    });
+    document.getElementById('qr-copy-btn').addEventListener('click', (e) => {
+      if (!currentQrKey) return;
+      navigator.clipboard.writeText(currentQrKey);
+      e.target.textContent = t('copied');
+      setTimeout(() => { e.target.textContent = t('copy'); }, 1200);
+    });
+    document.getElementById('qr-close-btn').addEventListener('click', () => {
+      document.getElementById('qr-modal').style.display = 'none';
+    });
+    document.getElementById('qr-modal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) e.currentTarget.style.display = 'none';
+    });
+
+    let qrScanStream = null;
+    let qrScanRaf = 0;
+    let qrScanMode = 'follow';
+    const qrCanvas = document.createElement('canvas');
+    const qrCtx = qrCanvas.getContext('2d', { willReadFrequently: true });
+
+    function extractVldKey(raw) {
+      const m = String(raw || '').match(/VLD0:[A-Za-z0-9_:-]+/);
+      return m ? m[0] : String(raw || '').trim();
+    }
+
+    function stopQrScan() {
+      if (qrScanRaf) { cancelAnimationFrame(qrScanRaf); qrScanRaf = 0; }
+      if (qrScanStream) {
+        for (const tr of qrScanStream.getTracks()) tr.stop();
+        qrScanStream = null;
+      }
+      const video = document.getElementById('qr-video');
+      video.srcObject = null;
+      document.getElementById('qr-scan-modal').style.display = 'none';
+    }
+
+    function handleQrDecoded(rawText) {
+      const key = extractVldKey(rawText);
+      if (!key) return;
+      const mode = qrScanMode;
+      stopQrScan();
+      if (mode === 'follow') {
+        document.getElementById('follow-key').value = key;
+        document.getElementById('follow-btn').click();
+      } else {
+        document.getElementById('fetch-post-key').value = key;
+        document.getElementById('fetch-post-btn').click();
+      }
+    }
+
+    function scanVideoLoop() {
+      const video = document.getElementById('qr-video');
+      if (!qrScanStream) return;
+      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+        qrCanvas.width = video.videoWidth;
+        qrCanvas.height = video.videoHeight;
+        qrCtx.drawImage(video, 0, 0, qrCanvas.width, qrCanvas.height);
+        const imgData = qrCtx.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height);
+        if (code && code.data) {
+          handleQrDecoded(code.data);
+          return;
+        }
+      }
+      qrScanRaf = requestAnimationFrame(scanVideoLoop);
+    }
+
+    async function openQrScanModal(mode) {
+      qrScanMode = mode;
+      document.getElementById('qr-scan-title').textContent = mode === 'follow' ? t('qr_scan_timeline') : t('qr_scan_post');
+      const statusEl = document.getElementById('qr-scan-status');
+      const video = document.getElementById('qr-video');
+      video.style.display = 'block';
+      statusEl.textContent = t('qr_camera_hint');
+      document.getElementById('qr-scan-modal').style.display = 'flex';
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera');
+        qrScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = qrScanStream;
+        await video.play();
+        qrScanRaf = requestAnimationFrame(scanVideoLoop);
+      } catch (_err) {
+        video.style.display = 'none';
+        statusEl.textContent = t('qr_camera_unavail');
+      }
+    }
+
+    document.getElementById('scan-follow-btn').addEventListener('click', () => openQrScanModal('follow'));
+    document.getElementById('scan-post-btn').addEventListener('click', () => openQrScanModal('post'));
+    document.getElementById('qr-scan-close-btn').addEventListener('click', stopQrScan);
+    document.getElementById('qr-scan-modal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) stopQrScan();
+    });
+    document.getElementById('qr-file-input').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const statusEl = document.getElementById('qr-scan-status');
+      try {
+        const bmp = await createImageBitmap(file);
+        qrCanvas.width = bmp.width;
+        qrCanvas.height = bmp.height;
+        qrCtx.drawImage(bmp, 0, 0);
+        const imgData = qrCtx.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height);
+        if (code && code.data) {
+          handleQrDecoded(code.data);
+        } else {
+          statusEl.textContent = t('qr_not_found');
+        }
+      } catch (_err) {
+        statusEl.textContent = t('qr_not_found');
+      }
+    });
+
+    let lastResumeMs = 0;
+    function triggerAppResume() {
+      const now = Date.now();
+      if (now - lastResumeMs < 5000) return;
+      lastResumeMs = now;
+      invoke('on_app_resume').catch(() => {});
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') triggerAppResume();
+    });
+    window.addEventListener('focus', triggerAppResume);
+
+    applyI18n();
+    updateMobileLayout();
+    bootstrap();
+  </script>
+</body>
+</html>

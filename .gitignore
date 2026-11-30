@@ -1,0 +1,28 @@
+# Rust / Cargo build artifacts
+target/
+**/*.rs.bk
+
+# Local runtime data & Veilid keys/state
+data/
+**/data/
+
+# Node / Frontend build outputs
+node_modules/
+dist/
+moli-wasm/pkg/
+
+# Tauri / Xcode iOS generated artifacts
+moli-app/src-tauri/gen/apple/.tauri/
+moli-app/src-tauri/gen/apple/Externals/
+moli-app/src-tauri/gen/apple/Pods/
+**/xcuserdata/
+*.xcuserstate
+*.ipa
+*.mobileprovision
+
+# macOS / Editor
+.DS_Store
+*.swp
+*.swo
+.env
+.env.*

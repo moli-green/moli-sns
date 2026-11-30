@@ -1,0 +1,20 @@
+{
+  "name": "moli-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3301",
+    "build": "vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@jsquash/jxl": "^1.3.0",
+    "@tauri-apps/api": "^2.0.0",
+    "jsqr": "^1.4.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "vite": "^6.0.0"
+  }
+}
