@@ -749,7 +749,7 @@
               <div class="hint">${escapeHtml(u.bio || '')}</div>
             </div>
           </div>
-          <button class="secondary" onclick="unfollow('${u.timeline_key}')">${t('unfollow')}</button>
+          <button class="secondary" onclick="unfollow('${escapeHtml(u.timeline_key)}')">${t('unfollow')}</button>
         </div>
       `).join('');
     }
@@ -805,11 +805,11 @@
       let html = trusted.map(renderCommentItem).join('');
       if (untrusted.length > 0) {
         if (revealed) {
-          html += `<button class="secondary" style="margin:6px 0;" onclick="toggleUntrustedComments('${p.post_id}')">${t('untrusted_hide')}</button>`;
+          html += `<button class="secondary" style="margin:6px 0;" onclick="toggleUntrustedComments('${escapeHtml(p.post_id)}')">${t('untrusted_hide')}</button>`;
           html += untrusted.map(renderCommentItem).join('');
         } else {
           const label = t('untrusted_show').replace('{n}', String(untrusted.length));
-          html += `<button class="secondary" style="margin:6px 0; width:100%;" onclick="toggleUntrustedComments('${p.post_id}')">${label}</button>`;
+          html += `<button class="secondary" style="margin:6px 0; width:100%;" onclick="toggleUntrustedComments('${escapeHtml(p.post_id)}')">${label}</button>`;
         }
       }
       return html;
@@ -817,12 +817,14 @@
 
     function renderCommentsBox(p, myNodeId) {
       if (!openComments.has(p.post_id)) return '';
+      const safePostId = escapeHtml(p.post_id);
+      const safeManifestKey = escapeHtml(p.manifest_key);
       return `
         <div class="comments-box">
           ${renderCommentsSection(p, myNodeId)}
           <div class="row" style="margin-top:8px;">
-            <input id="cmt-${p.post_id}" type="text" placeholder="${t('comment_placeholder')}" style="margin:0" />
-            <button onclick="sendComment('${p.manifest_key}', '${p.post_id}')">${t('send')}</button>
+            <input id="cmt-${safePostId}" type="text" placeholder="${t('comment_placeholder')}" style="margin:0" />
+            <button onclick="sendComment('${safeManifestKey}', '${safePostId}')">${t('send')}</button>
           </div>
         </div>
       `;
@@ -870,8 +872,11 @@
         const canFollow = p.author_timeline_key && (!currentStatus || currentStatus.timeline_key !== p.author_timeline_key);
         const following = isFollowing(p.author_timeline_key);
 
+        const safePostId = escapeHtml(p.post_id);
+        const safeManifestKey = escapeHtml(p.manifest_key);
+        const safeTlKey = escapeHtml(p.author_timeline_key);
         return `
-          <article class="post" id="post-${p.post_id}">
+          <article class="post" id="post-${safePostId}">
             <div class="post-head">
               <div class="author-wrap">
                 <div class="avatar">${renderAvatarInner(p.author_name, p.author_avatar_png_b64)}</div>
@@ -883,35 +888,35 @@
               <div class="row">
                 ${canFollow ? (following
                   ? `<span class="badge ok">${t('following_badge')}</span>`
-                  : `<button class="secondary" onclick="followKeyDirect('${p.author_timeline_key}')">${t('follow_plus')}</button>`) : ''}
-                <button class="secondary" onclick="copyText('${p.manifest_key}', this)">${t('post_key')}</button>
-                <button class="secondary" onclick="openQrModal(t('post_key'), '${p.manifest_key}')">${t('qr_btn')}</button>
+                  : `<button class="secondary" onclick="followKeyDirect('${safeTlKey}')">${t('follow_plus')}</button>`) : ''}
+                <button class="secondary" onclick="copyText('${safeManifestKey}', this)">${t('post_key')}</button>
+                <button class="secondary" onclick="openQrModal(t('post_key'), '${safeManifestKey}')">${t('qr_btn')}</button>
               </div>
             </div>
             ${p.text ? `<div class="post-text">${escapeHtml(p.text)}</div>` : ''}
-            <div class="post-img-wrap" onclick="openLightbox('${imgSrc}')">
-              <img src="${imgSrc}" loading="lazy" alt="illustration" />
+            <div class="post-img-wrap" onclick="openLightbox('${escapeHtml(imgSrc)}')">
+              <img src="${escapeHtml(imgSrc)}" loading="lazy" alt="illustration" />
             </div>
             <div class="action-bar">
-              <button class="secondary ${likedByMe ? 'liked' : ''}" onclick="toggleLike('${p.manifest_key}')">
+              <button class="secondary ${likedByMe ? 'liked' : ''}" onclick="toggleLike('${safeManifestKey}')">
                 ${likedByMe ? t('like_done') : t('like')} (${reactions.likes.length})
               </button>
-              <button class="secondary" onclick="toggleCommentBox('${p.post_id}')">
+              <button class="secondary" onclick="toggleCommentBox('${safePostId}')">
                 ${t('comment')} (${reactions.comments.length})
               </button>
-              <button class="secondary ${isFaved ? 'faved' : ''}" onclick="toggleFavorite('${p.manifest_key}')">
+              <button class="secondary ${isFaved ? 'faved' : ''}" onclick="toggleFavorite('${safeManifestKey}')">
                 ${isFaved ? t('fav_done') : t('fav')}
               </button>
-              <button class="secondary" onclick="refreshReactions('${p.manifest_key}')">🔄</button>
-              <button class="secondary" onclick="toggleMetaBox('${p.post_id}')" title="Details">ⓘ</button>
+              <button class="secondary" onclick="refreshReactions('${safeManifestKey}')">🔄</button>
+              <button class="secondary" onclick="toggleMetaBox('${safePostId}')" title="Details">ⓘ</button>
             </div>
-            <div id="cmt-wrap-${p.post_id}">${renderCommentsBox(p, myNodeId)}</div>
-            <div class="meta-bar" id="meta-${p.post_id}" style="display:${openMeta.has(p.post_id) ? 'flex' : 'none'}">
-              <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${stage}</span>
-              <span class="badge">${p.main_mode || '-'}</span>
+            <div id="cmt-wrap-${safePostId}">${renderCommentsBox(p, myNodeId)}</div>
+            <div class="meta-bar" id="meta-${safePostId}" style="display:${openMeta.has(p.post_id) ? 'flex' : 'none'}">
+              <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${escapeHtml(stage)}</span>
+              <span class="badge">${escapeHtml(p.main_mode || '-')}</span>
               <span class="badge">Thumb ${thumbKb} KB</span>
-              <span class="badge">Main ${mainKb} KB (${p.main_chunk_count}ch)</span>
-              <span class="badge">${p.transport}</span>
+              <span class="badge">Main ${mainKb} KB (${Number(p.main_chunk_count) || 0}ch)</span>
+              <span class="badge">${escapeHtml(p.transport)}</span>
             </div>
           </article>
         `;

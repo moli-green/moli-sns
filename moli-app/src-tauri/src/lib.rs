@@ -195,11 +195,27 @@ impl MoliNode {
     }
 
     async fn save_image_file(&self, filename: &str, png_bytes: &[u8]) -> String {
-        let path = self.images_dir.join(filename);
+        let safe_name: String = filename
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>()
+            .replace("..", "_");
+        let safe_name = if safe_name.is_empty() || safe_name.starts_with('.') {
+            format!("img_{}.png", Uuid::new_v4())
+        } else {
+            safe_name
+        };
+        let path = self.images_dir.join(&safe_name);
         if let Err(e) = tokio::fs::write(&path, png_bytes).await {
-            warn!("failed to cache image {filename}: {e}");
+            warn!("failed to cache image {safe_name}: {e}");
         }
-        filename.to_string()
+        safe_name
     }
 
     async fn push_timeline_post(&self, post: UiPost) {
@@ -372,16 +388,28 @@ impl MoliNode {
             _ => PostReactions::default(),
         };
 
+        let safe_sender_id: String = sender_id.chars().take(128).collect();
+        let safe_sender_name: String = sender_name.trim().chars().take(64).collect();
+        let safe_sender_name = if safe_sender_name.is_empty() {
+            "anonymous".to_string()
+        } else {
+            safe_sender_name
+        };
+
         match kind {
             ReactionKind::ToggleLike => {
-                if let Some(pos) = reactions.likes.iter().position(|l| l.sender_id == sender_id) {
+                if let Some(pos) = reactions.likes.iter().position(|l| l.sender_id == safe_sender_id) {
                     reactions.likes.remove(pos);
                 } else {
                     reactions.likes.push(LikeEntry {
-                        sender_id,
-                        sender_name,
+                        sender_id: safe_sender_id,
+                        sender_name: safe_sender_name,
                         created_at: Utc::now().timestamp(),
                     });
+                    if reactions.likes.len() > 500 {
+                        let excess = reactions.likes.len() - 500;
+                        reactions.likes.drain(0..excess);
+                    }
                 }
             }
             ReactionKind::Comment { text } => {
@@ -392,12 +420,16 @@ impl MoliNode {
                 let clipped: String = trimmed.chars().take(500).collect();
                 reactions.comments.push(CommentEntry {
                     id: Uuid::new_v4().to_string(),
-                    sender_id,
-                    sender_name,
+                    sender_id: safe_sender_id,
+                    sender_name: safe_sender_name,
                     sender_timeline_key,
                     text: clipped,
                     created_at: Utc::now().timestamp(),
                 });
+                if reactions.comments.len() > 200 {
+                    let excess = reactions.comments.len() - 200;
+                    reactions.comments.drain(0..excess);
+                }
             }
         }
 
@@ -1182,6 +1214,10 @@ impl MoliNode {
         route_blob_b64: Option<String>,
     ) -> Result<()> {
         let mut decoder = ProgressiveJxlDecoder::new(&meta);
+
+        if meta.chunk_count == 0 || meta.chunk_count > 256 {
+            bail!("invalid chunk_count: {}", meta.chunk_count);
+        }
 
         if let Some(dht_key_str) = &meta.dht_key {
             let img_key = RecordKey::from_str(dht_key_str)?;
