@@ -137,12 +137,13 @@ pub async fn start_sns(default_name: String, on_event: Function) -> Result<Strin
         // Avoid Mixed Content blocks on HTTPS pages by disabling plain ws:// outbound connections
         // and bootstrapping via our WSS relay + same-origin WSS bootstrap proxy.
         config.network.protocol.ws.connect = false;
-        let mut bootstraps = vec!["wss://moli-green.is/veilid-ws".to_string()];
+        let mut bootstraps = Vec::new();
         if let Some(win) = web_sys::window()
             && let Ok(origin) = win.location().origin()
         {
             bootstraps.push(format!("{}/ws", origin.replacen("https://", "wss://", 1)));
         }
+        bootstraps.push("wss://moli-green.is/veilid-ws".to_string());
         config.network.routing_table.bootstrap = bootstraps;
     }
     config.network.protocol.wss.connect = true;
@@ -196,19 +197,38 @@ async fn handle_update(node: Rc<RefCell<WasmNode>>, update: VeilidUpdate) {
     match update {
         VeilidUpdate::Attachment(att) => {
             let state_str = format!("{:?}", att.state);
-            let ready = att.public_internet_ready
-                || matches!(
-                    state_str.as_str(),
-                    "AttachedGood" | "AttachedStrong" | "AttachedFull" | "OverAttached"
-                );
-            let status = {
+            let ready = att.public_internet_ready;
+            let (status, api_dbg) = {
                 let mut n = node.borrow_mut();
-                n.attachment_state = state_str;
+                n.attachment_state = state_str.clone();
                 n.public_internet_ready = ready;
-                build_status(&n)
+                (build_status(&n), n.api.clone())
             };
             let cb = node.borrow().event_cb.clone();
             emit_event(&cb, &NodeEvent::StatusChanged(status));
+
+            if !ready {
+                spawn_local(async move {
+                    if let Ok(ni) = api_dbg.debug("nodeinfo".to_string()).await {
+                        let summary: String = ni
+                            .lines()
+                            .filter(|l| {
+                                l.contains("PUB:")
+                                    || l.contains("Ready:")
+                                    || l.contains("Inbound")
+                                    || l.contains("Outbound")
+                                    || l.contains("Relay")
+                                    || l.contains("Needs")
+                                    || l.contains("WSS:")
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" | ");
+                        web_sys::console::error_1(&JsValue::from_str(&format!(
+                            "[Wasm Attachment {state_str} ready={ready}] {summary}"
+                        )));
+                    }
+                });
+            }
 
             if att.public_internet_ready {
                 let n2 = node.clone();
