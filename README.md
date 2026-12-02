@@ -33,6 +33,16 @@ Prebuilt macOS (Apple Silicon) `.dmg` packages are available on the [Releases](.
 
 ---
 
+## Try Following a Sample Timeline
+
+If you're trying Dewil for the first time and want to see a sample post, paste the author's Timeline Key into **Follow & Fetch**:
+
+```text
+VLD0:TRQJVWZoSVzeRuErGaUK7Not9RmvAvVtIffqpbCs_AY:OHMU3JwrfKu0sV4FgaBNq9djdoRkJ3FUPM5tYNHIGik
+```
+
+---
+
 ## Documentation
 
 - **User Manual**: https://sns.moli-green.xyz/help.html
