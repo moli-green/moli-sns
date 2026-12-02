@@ -597,6 +597,7 @@
     let activeTab = 'home';
     let mobileView = 'home'; // 'home' | 'compose' | 'favs' | 'settings'
     const openComments = new Set();
+    const openMeta = new Set();
     const revealedUntrusted = new Set();
     let currentStatus = null;
 
@@ -845,9 +846,10 @@
               <button class="secondary ${isFaved ? 'faved' : ''}" data-fav="${p.manifest_key}">
                 ${isFaved ? t('fav_done') : t('fav')}
               </button>
+              <button class="secondary" data-toggle-meta="${p.post_id}" title="Details">ⓘ</button>
             </div>
             <div id="cmt-wrap-${p.post_id}">${renderCommentsBox(p, myNodeId)}</div>
-            <div class="meta-bar">
+            <div class="meta-bar" id="meta-${p.post_id}" style="display:${openMeta.has(p.post_id) ? 'flex' : 'none'}">
               <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${stage}</span>
               <span class="badge">${p.main_mode || '-'}</span>
               <span class="badge">Thumb ${thumbKb} KB</span>
@@ -1088,7 +1090,7 @@
     });
 
     document.getElementById('timeline').addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-like],[data-toggle-cmt],[data-toggle-untrusted],[data-fav],[data-send-cmt],[data-follow],[data-copy],[data-qr],[data-zoom]');
+      const btn = e.target.closest('[data-like],[data-toggle-cmt],[data-toggle-untrusted],[data-toggle-meta],[data-fav],[data-send-cmt],[data-follow],[data-copy],[data-qr],[data-zoom]');
       if (!btn) return;
       if (btn.dataset.like) {
         try { await invoke('send_reaction', { manifestKey: btn.dataset.like, kind: 'like', text: null }); } catch (err) { alert(err); }
@@ -1102,6 +1104,12 @@
         if (revealedUntrusted.has(pid)) revealedUntrusted.delete(pid);
         else revealedUntrusted.add(pid);
         updatePostComments(pid);
+      } else if (btn.dataset.toggleMeta) {
+        const pid = btn.dataset.toggleMeta;
+        if (openMeta.has(pid)) openMeta.delete(pid);
+        else openMeta.add(pid);
+        const el = document.getElementById('meta-' + pid);
+        if (el) el.style.display = openMeta.has(pid) ? 'flex' : 'none';
       } else if (btn.dataset.fav) {
         await invoke('toggle_favorite', { key: btn.dataset.fav });
       } else if (btn.dataset.sendCmt) {

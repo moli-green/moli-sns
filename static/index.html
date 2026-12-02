@@ -641,6 +641,7 @@
     let activeTab = 'home';
     let mobileView = 'home';
     const openComments = new Set();
+    const openMeta = new Set();
     const revealedUntrusted = new Set();
     let currentStatus = null;
 
@@ -902,9 +903,10 @@
                 ${isFaved ? t('fav_done') : t('fav')}
               </button>
               <button class="secondary" onclick="refreshReactions('${p.manifest_key}')">🔄</button>
+              <button class="secondary" onclick="toggleMetaBox('${p.post_id}')" title="Details">ⓘ</button>
             </div>
             <div id="cmt-wrap-${p.post_id}">${renderCommentsBox(p, myNodeId)}</div>
-            <div class="meta-bar">
+            <div class="meta-bar" id="meta-${p.post_id}" style="display:${openMeta.has(p.post_id) ? 'flex' : 'none'}">
               <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${stage}</span>
               <span class="badge">${p.main_mode || '-'}</span>
               <span class="badge">Thumb ${thumbKb} KB</span>
@@ -1118,6 +1120,13 @@
       } catch (e) {
         alert(e.message);
       }
+    }
+
+    function toggleMetaBox(postId) {
+      if (openMeta.has(postId)) openMeta.delete(postId);
+      else openMeta.add(postId);
+      const el = document.getElementById('meta-' + postId);
+      if (el) el.style.display = openMeta.has(postId) ? 'flex' : 'none';
     }
 
     function toggleCommentBox(postId) {
