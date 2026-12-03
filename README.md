@@ -24,9 +24,9 @@ A decentralized peer-to-peer (P2P) illustration SNS built with **Veilid** (DHT &
 
 ---
 
-## Download & Install (macOS)
+## Download & Install
 
-Prebuilt macOS (Apple Silicon) `.dmg` packages are available on the [Releases](../../releases) page.
+Prebuilt desktop packages for **Linux** (`.AppImage` / `.deb`), **Windows** (`.exe` / `.msi`), and **macOS** (`.dmg`) are available on the [Releases](../../releases) page.
 
 > **Note on First Launch (Unsigned App):**  
 > Release builds are not yet notarized with an Apple Developer ID. If macOS blocks opening the app on first launch, open **System Settings → Privacy & Security** and click **Open Anyway**.
