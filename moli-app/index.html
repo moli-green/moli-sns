@@ -587,7 +587,7 @@
       document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
         el.placeholder = t(el.dataset.i18nPlaceholder);
       });
-      if (currentStatus) updateStatusUI(currentStatus);
+      if (currentStatus) updateStatusUI(currentStatus, true);
       else renderTimeline();
     }
 
@@ -660,7 +660,10 @@
       return '';
     }
 
-    function updateStatusUI(st) {
+    let lastFollowingJson = null;
+    let lastTimelineKey = null;
+
+    function updateStatusUI(st, forceTimeline = false) {
       currentStatus = st;
       document.getElementById('node-name').textContent = st.author_name;
       if (document.activeElement !== document.getElementById('prof-name')) {
@@ -695,8 +698,18 @@
         document.getElementById('tl-key').textContent = st.timeline_key;
       }
 
-      renderFollowing(st.following || []);
-      renderTimeline();
+      const followingJson = JSON.stringify(st.following || []);
+      const followingChanged = followingJson !== lastFollowingJson;
+      const tlKeyChanged = st.timeline_key !== lastTimelineKey;
+      lastFollowingJson = followingJson;
+      lastTimelineKey = st.timeline_key;
+
+      if (forceTimeline || followingChanged) {
+        renderFollowing(st.following || []);
+      }
+      if (forceTimeline || followingChanged || tlKeyChanged) {
+        renderTimeline();
+      }
     }
 
     function renderFollowing(list) {
@@ -892,11 +905,31 @@
           }
           renderTimeline();
         } else if (msg.type === 'reactions_updated') {
+          let updatedPost = null;
           for (const map of [postsMap, favoritesMap]) {
             const p = map.get(msg.manifest_key);
-            if (p) p.reactions = msg.reactions;
+            if (p) {
+              p.reactions = msg.reactions;
+              updatedPost = p;
+            }
           }
-          renderTimeline();
+          if (updatedPost && document.getElementById('post-' + updatedPost.post_id)) {
+            const article = document.getElementById('post-' + updatedPost.post_id);
+            const myNodeId = currentStatus ? currentStatus.node_id : null;
+            const likedByMe = myNodeId && msg.reactions.likes.some(l => l.sender_id === myNodeId);
+            const likeBtn = article.querySelector('[data-like]');
+            if (likeBtn) {
+              likeBtn.classList.toggle('liked', !!likedByMe);
+              likeBtn.textContent = `${likedByMe ? t('like_done') : t('like')} (${msg.reactions.likes.length})`;
+            }
+            const cmtBtn = article.querySelector('[data-toggle-cmt]');
+            if (cmtBtn) {
+              cmtBtn.textContent = `${t('comment')} (${msg.reactions.comments.length})`;
+            }
+            updatePostComments(updatedPost.post_id);
+          } else {
+            renderTimeline();
+          }
         } else if (msg.type === 'favorites_updated') {
           favoritesMap.clear();
           msg.favorites.forEach(p => favoritesMap.set(p.manifest_key, p));

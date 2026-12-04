@@ -632,7 +632,7 @@
       document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
         el.placeholder = t(el.dataset.i18nPlaceholder);
       });
-      if (currentStatus) updateStatusUI(currentStatus);
+      if (currentStatus) updateStatusUI(currentStatus, true);
       else renderTimeline();
     }
 
@@ -703,7 +703,10 @@
       }
     }
 
-    function updateStatusUI(st) {
+    let lastFollowingJson = null;
+    let lastTimelineKey = null;
+
+    function updateStatusUI(st, forceTimeline = false) {
       currentStatus = st;
       document.getElementById('node-name').textContent = st.author_name;
       if (document.activeElement !== document.getElementById('prof-name')) {
@@ -730,8 +733,18 @@
         document.getElementById('tl-key').textContent = st.timeline_key;
       }
 
-      renderFollowing(st.following || []);
-      renderTimeline();
+      const followingJson = JSON.stringify(st.following || []);
+      const followingChanged = followingJson !== lastFollowingJson;
+      const tlKeyChanged = st.timeline_key !== lastTimelineKey;
+      lastFollowingJson = followingJson;
+      lastTimelineKey = st.timeline_key;
+
+      if (forceTimeline || followingChanged) {
+        renderFollowing(st.following || []);
+      }
+      if (forceTimeline || followingChanged || tlKeyChanged) {
+        renderTimeline();
+      }
     }
 
     function renderFollowing(list) {
