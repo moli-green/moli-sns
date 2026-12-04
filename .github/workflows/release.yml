@@ -92,6 +92,6 @@ jobs:
 
             - **Linux**: `.AppImage` or `.deb`
             - **Windows**: `.exe` (NSIS) or `.msi`
-            - **macOS**: `.dmg` (Apple Silicon; if blocked on first launch, open **System Settings → Privacy & Security → Open Anyway**)
+            - **macOS**: `.dmg` (Apple Silicon; after copying `Dewil.app` to `/Applications`, if macOS says *"is damaged and can't be opened"*, run `xattr -cr /Applications/Dewil.app` in Terminal)
           releaseDraft: true
           prerelease: false

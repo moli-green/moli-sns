@@ -28,8 +28,12 @@ A decentralized peer-to-peer (P2P) illustration SNS built with **Veilid** (DHT &
 
 Prebuilt desktop packages for **Linux** (`.AppImage` / `.deb`), **Windows** (`.exe` / `.msi`), and **macOS** (`.dmg`) are available on the [Releases](../../releases) page.
 
-> **Note on First Launch (Unsigned App):**  
-> Release builds are not yet notarized with an Apple Developer ID. If macOS blocks opening the app on first launch, open **System Settings → Privacy & Security** and click **Open Anyway**.
+> **Note on First Launch (macOS Unsigned App):**  
+> Release builds are not yet notarized with an Apple Developer ID. On recent macOS versions, downloaded unsigned apps may show *"Dewil is damaged and can't be opened"*. After dragging `Dewil.app` to `/Applications`, run the following command in Terminal to clear the download quarantine attribute:
+> ```bash
+> xattr -cr /Applications/Dewil.app
+> ```
+> (If macOS still asks for confirmation, open **System Settings → Privacy & Security** and click **Open Anyway**.)
 
 ---
 
