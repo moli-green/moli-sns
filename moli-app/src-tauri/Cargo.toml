@@ -25,3 +25,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 veilid-core = { version = "0.5.8", features = ["default-tokio"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSURL", "NSDictionary"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIApplication"] }

@@ -3192,12 +3192,14 @@ dependencies = [
 
 [[package]]
 name = "moli-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
  "moli-core",
+ "objc2-foundation",
+ "objc2-ui-kit",
  "serde",
  "serde_json",
  "tauri",
@@ -3598,6 +3600,7 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags",
  "block2",
+ "libc",
  "objc2",
  "objc2-core-foundation",
 ]

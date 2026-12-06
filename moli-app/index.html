@@ -72,7 +72,10 @@
     }
     .bottom-nav { display: none; }
     @media (max-width: 880px) {
-      header { padding: 10px 14px; }
+      #desktop-settings-btn { display: none; }
+      #tl-key-label, #tl-key-colon { display: none; }
+      #tl-key { max-width: 86px; }
+      header { padding: 8px 12px; gap: 6px; }
       #tl-key { max-width: 130px; }
       main {
         grid-template-columns: 1fr;
@@ -229,12 +232,49 @@
     .post-img-wrap img { max-width: 100%; max-height: 620px; display: block; }
     .action-bar {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       margin-top: 12px;
       padding-top: 10px;
       border-top: 1px solid var(--border);
+    }
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-width: 34px;
+      height: 32px;
+      padding: 0 9px;
+      font-size: 0.78rem;
+      line-height: 1;
+    }
+    .action-btn svg { width: 16px; height: 16px; flex-shrink: 0; display: block; }
+    .action-spacer { flex: 1; }
+    .new-posts-pill {
+      display: none;
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      background: var(--accent);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+    .new-posts-pill:hover { background: var(--accent-hover); }
+    .settings-modal-card {
+      width: min(440px, 92vw);
+      max-height: 88vh;
+      overflow-y: auto;
+      cursor: default;
     }
     .meta-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .comments-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
@@ -302,16 +342,15 @@
   <header>
     <div class="brand">
       <span>Dewil</span>
-      <span class="badge">Desktop</span>
       <span id="node-name" class="badge">...</span>
     </div>
     <div class="status-row">
-      <button class="secondary" id="lang-toggle-btn" title="Language">🌐 EN/JA</button>
+      <button class="secondary" id="desktop-settings-btn" data-i18n="settings_btn">⚙️ 設定</button>
       <a class="badge" href="./help.html" title="Manual" style="text-decoration:none; color:var(--text);">❓</a>
-      <span id="att-badge" class="badge warn">...</span>
-      <span id="route-badge" class="badge">Route: -</span>
+      <span id="att-badge" class="badge warn" title="Veilid Network">● Net</span>
+      <span id="route-badge" class="badge" title="Private Route">● Route</span>
       <span id="tl-wrap" style="display:none;">
-        <span data-i18n="my_timeline_key">My Timeline Key</span>: <code id="tl-key" class="mono"></code>
+        <span id="tl-key-label" data-i18n="my_timeline_key">My Timeline Key</span><span id="tl-key-colon">: </span><code id="tl-key" class="mono"></code>
         <button class="secondary" id="copy-tl-btn" data-i18n="copy">Copy</button>
         <button class="secondary" id="qr-tl-btn" data-i18n="qr_btn">QR</button>
       </span>
@@ -351,13 +390,15 @@
           <button id="clear-avatar-btn" class="secondary" style="display:none;" data-i18n="clear_avatar">アイコン削除</button>
           <span id="prof-msg" class="hint"></span>
         </div>
-        <div class="row" style="padding-top:8px; border-top:1px solid var(--border);">
+        <div class="row" style="padding-top:8px; border-top:1px solid var(--border); flex-wrap:wrap;">
           <button class="secondary" id="export-key-btn" data-i18n="export_key">🔑 鍵バックアップ</button>
           <label class="secondary" style="padding:5px 10px; border-radius:8px; cursor:pointer; font-size:0.78rem; background:var(--surface2); border:1px solid var(--border);">
             <span data-i18n="import_key">📥 鍵を復元</span>
             <input id="import-key-file" type="file" accept=".json" style="display:none;" />
           </label>
+          <button class="secondary" id="lang-toggle-btn" title="Language">🌐 EN/JA</button>
         </div>
+        <div id="settings-net-status" class="hint" style="margin-top:8px;"></div>
       </div>
 
       <div class="card" id="card-follow">
@@ -375,10 +416,12 @@
         </div>
         <div id="fetch-err" class="error-msg"></div>
         <div id="following-list" style="margin-top:12px;"></div>
+        <div id="blocked-list" style="margin-top:12px;"></div>
       </div>
     </section>
 
     <section id="timeline-col">
+      <button id="new-posts-pill" class="new-posts-pill"></button>
       <div class="tl-toolbar">
         <div class="tabs">
           <button id="tab-home" class="tab-btn active" data-i18n="tab_home">🏠 ホーム</button>
@@ -389,6 +432,15 @@
       <div id="timeline"></div>
     </section>
   </main>
+
+  <div id="settings-modal" class="modal">
+    <div class="settings-modal-card">
+      <div id="settings-modal-slot"></div>
+      <div style="text-align:right; margin-top:8px;">
+        <button class="secondary" id="settings-close-btn" data-i18n="close_btn">閉じる</button>
+      </div>
+    </div>
+  </div>
 
   <div id="lightbox" class="modal">
     <img id="lightbox-img" />
@@ -418,6 +470,26 @@
         </label>
         <button id="qr-scan-close-btn" data-i18n="close_btn">閉じる</button>
       </div>
+    </div>
+  </div>
+
+  <div id="block-modal" class="modal">
+    <div class="qr-card" style="text-align:left; align-items:stretch;">
+      <h2 style="margin:0;" data-i18n="block_title">ユーザーをブロック</h2>
+      <div id="block-desc" class="hint" data-i18n="block_confirm"></div>
+      <button id="block-confirm-btn" data-i18n="block_confirm_btn">ブロックする</button>
+      <button class="secondary" id="block-cancel-btn" data-i18n="cancel_btn">キャンセル</button>
+    </div>
+  </div>
+
+  <div id="report-modal" class="modal">
+    <div class="qr-card" style="text-align:left; align-items:stretch;">
+      <h2 style="margin:0;" data-i18n="report_title">投稿を報告 / 非表示</h2>
+      <div id="report-desc" class="hint" data-i18n="report_desc"></div>
+      <button id="report-block-btn" data-i18n="report_block_btn">🚫 投稿を非表示にして投稿者をブロック</button>
+      <button class="secondary" id="report-hide-btn" data-i18n="report_hide_btn">🙈 この投稿だけを非表示にする</button>
+      <button class="secondary" id="report-contact-btn" style="text-align:center; padding:8px; color:var(--accent);" data-i18n="report_contact">GitHub Issues で開発者へ連絡する</button>
+      <button class="secondary" id="report-close-btn" data-i18n="close_btn">閉じる</button>
     </div>
   </div>
 
@@ -498,6 +570,19 @@
         qr_camera_hint: 'カメラに QR コードをかざしてください',
         qr_camera_unavail: 'カメラを利用できません。下の「画像から読み取る」をお試しください。',
         qr_not_found: '画像から QR コードを検出できませんでした。',
+        blocked_title: 'ブロック中のユーザー',
+        unblock: '解除',
+        block_title: 'ユーザーをブロック',
+        block_confirm: 'このユーザーをブロックして投稿・コメントを非表示にしますか？',
+        block_confirm_btn: '🚫 ブロックする',
+        cancel_btn: 'キャンセル',
+        settings_btn: '⚙️ 設定',
+        new_posts_available: '↑ 新しい投稿があります',
+        report_title: '投稿を報告 / 非表示',
+        report_desc: 'Dewil は中央サーバーを持たない分散型（P2P）アプリのため、開発者が他人の投稿を直接削除することはできません。不快な投稿やユーザーは以下の操作で自分の画面から即座に非表示・ブロックできます。',
+        report_block_btn: '🚫 投稿を非表示にして投稿者をブロック',
+        report_hide_btn: '🙈 この投稿だけを非表示にする',
+        report_contact: 'GitHub Issues で開発者へ連絡する',
         ready_suffix: ' (準備完了)',
         route_ready: 'PrivateRoute: 準備完了',
         route_pending: 'PrivateRoute: 待機中',
@@ -564,6 +649,19 @@
         qr_camera_hint: 'Point your camera at a QR code',
         qr_camera_unavail: 'Camera unavailable. Try "Pick Image" below.',
         qr_not_found: 'No QR code detected in the selected image.',
+        blocked_title: 'Blocked Users',
+        unblock: 'Unblock',
+        block_title: 'Block User',
+        block_confirm: 'Block this user and hide their posts and comments?',
+        block_confirm_btn: '🚫 Block',
+        cancel_btn: 'Cancel',
+        settings_btn: '⚙️ Settings',
+        new_posts_available: '↑ New posts available',
+        report_title: 'Report / Hide Post',
+        report_desc: 'Because Dewil is a decentralized P2P app with no central server, the developer cannot remotely delete another peer\'s post. You can immediately hide this post or block the author on your device below.',
+        report_block_btn: '🚫 Hide Post & Block Author',
+        report_hide_btn: '🙈 Hide This Post Only',
+        report_contact: 'Contact Developer (GitHub Issues)',
         ready_suffix: ' (Ready)',
         route_ready: 'PrivateRoute: Ready',
         route_pending: 'PrivateRoute: Pending',
@@ -588,7 +686,7 @@
         el.placeholder = t(el.dataset.i18nPlaceholder);
       });
       if (currentStatus) updateStatusUI(currentStatus, true);
-      else renderTimeline();
+      else renderTimeline(true);
     }
 
     const postsMap = new Map();
@@ -601,7 +699,93 @@
     const revealedUntrusted = new Set();
     let currentStatus = null;
 
+    const ICONS = {
+      heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+      heartFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+      comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+      star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      starFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      block: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>',
+      flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
+      info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+    };
+
+    const pendingPostsMap = new Map();
+    let backgroundRefreshInFlight = false;
+    let initialReadyRefreshDone = false;
+
+    function isTypingComment() {
+      const el = document.activeElement;
+      return !!(el && el.tagName === 'INPUT' && el.id && el.id.startsWith('cmt-'));
+    }
+
+    function updateNewPostsPill() {
+      const pill = document.getElementById('new-posts-pill');
+      if (!pill) return;
+      const count = pendingPostsMap.size;
+      if (count > 0 && activeTab === 'home') {
+        pill.textContent = `${t('new_posts_available')} (${count})`;
+        pill.style.display = 'block';
+      } else {
+        pill.style.display = 'none';
+      }
+    }
+
+    function flushPendingPosts(scrollToTop = false) {
+      if (pendingPostsMap.size > 0) {
+        for (const [k, v] of pendingPostsMap.entries()) {
+          postsMap.set(k, v);
+        }
+        pendingPostsMap.clear();
+        updateNewPostsPill();
+        renderTimeline();
+      } else {
+        updateNewPostsPill();
+      }
+      if (scrollToTop) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+
+    function purgeBlockedPostsFromCache(tlKey) {
+      if (!tlKey) return;
+      for (const map of [postsMap, pendingPostsMap, favoritesMap]) {
+        for (const [k, p] of map.entries()) {
+          if (p.author_timeline_key === tlKey) map.delete(k);
+        }
+      }
+      updateNewPostsPill();
+    }
+
+    async function runBackgroundRefresh() {
+      if (backgroundRefreshInFlight || !currentStatus?.public_internet_ready) return;
+      backgroundRefreshInFlight = true;
+      try {
+        await invoke('refresh_home');
+      } catch (_) {} finally {
+        backgroundRefreshInFlight = false;
+      }
+    }
+
+    function syncSettingsCardPlacement() {
+      const isMobile = window.matchMedia('(max-width: 880px)').matches;
+      const cardProfile = document.getElementById('card-profile');
+      const sidebar = document.getElementById('sidebar-col');
+      const cardCompose = document.getElementById('card-compose');
+      const slot = document.getElementById('settings-modal-slot');
+      if (!cardProfile || !sidebar || !slot) return;
+      if (isMobile) {
+        document.getElementById('settings-modal').style.display = 'none';
+        if (cardProfile.parentElement !== sidebar) {
+          cardCompose.insertAdjacentElement('afterend', cardProfile);
+        }
+      } else if (cardProfile.parentElement !== slot) {
+        slot.appendChild(cardProfile);
+      }
+    }
+
     function updateMobileLayout() {
+      syncSettingsCardPlacement();
       const sidebar = document.getElementById('sidebar-col');
       const timelineCol = document.getElementById('timeline-col');
       const cardCompose = document.getElementById('card-compose');
@@ -636,13 +820,54 @@
       return escapeHtml((name || '?').slice(0, 1).toUpperCase());
     }
 
+    function updatePostImageInDom(postId) {
+      const article = document.getElementById('post-' + postId);
+      if (!article) return false;
+      const source = activeTab === 'favs' ? favoritesMap.values() : postsMap.values();
+      const p = Array.from(source).find(x => x.post_id === postId);
+      if (!p) return false;
+      const imgSrc = resolvePostImageSrc(p);
+      const wrap = article.querySelector('.post-img-wrap');
+      if (wrap && imgSrc) {
+        wrap.dataset.zoom = imgSrc;
+        const existingImg = wrap.querySelector('img');
+        if (existingImg) {
+          if (existingImg.getAttribute('src') !== imgSrc) existingImg.src = imgSrc;
+        } else {
+          wrap.innerHTML = `<img src="${escapeHtml(imgSrc)}" loading="lazy" alt="illustration" />`;
+        }
+      }
+      const meta = document.getElementById('meta-' + postId);
+      if (meta) {
+        const stage = p.is_complete
+          ? 'Complete'
+          : ((p.main_url || p.main_png_b64) ? `Progressive (${p.main_received_chunks}/${p.main_chunk_count})` : `Thumb (${p.main_received_chunks}/${p.main_chunk_count})`);
+        const stageBadge = meta.querySelector('.badge');
+        if (stageBadge) {
+          stageBadge.textContent = stage;
+          stageBadge.className = 'badge ' + (p.is_complete ? 'ok' : 'warn');
+        }
+      }
+      return true;
+    }
+
     async function ensureCachedImage(filename) {
       if (!filename || imageCache.has(filename)) return;
       imageCache.set(filename, null);
       try {
         const b64 = await invoke('read_image_b64', { filename });
         imageCache.set(filename, 'data:image/png;base64,' + b64);
-        renderTimeline();
+        const affected = new Set();
+        for (const map of [postsMap, favoritesMap]) {
+          for (const p of map.values()) {
+            if (p.main_url === filename || p.thumb_url === filename) {
+              affected.add(p.post_id);
+            }
+          }
+        }
+        for (const pid of affected) {
+          updatePostImageInDom(pid);
+        }
       } catch (_) {}
     }
 
@@ -661,6 +886,8 @@
     }
 
     let lastFollowingJson = null;
+    let lastBlockedJson = null;
+    let lastHiddenJson = null;
     let lastTimelineKey = null;
 
     function updateStatusUI(st, forceTimeline = false) {
@@ -677,8 +904,10 @@
       }
       document.getElementById('clear-avatar-btn').style.display = st.avatar_png_b64 ? 'inline-block' : 'none';
 
+      const attText = st.attachment_state + (st.public_internet_ready ? t('ready_suffix') : '');
       const att = document.getElementById('att-badge');
-      att.textContent = st.attachment_state + (st.public_internet_ready ? t('ready_suffix') : '');
+      att.textContent = st.public_internet_ready ? '● Net' : '○ Net';
+      att.title = attText;
       att.className = 'badge ' + (st.public_internet_ready ? 'ok' : 'warn');
 
       const postBtn = document.getElementById('post-btn');
@@ -689,9 +918,16 @@
         postBtn.textContent = t('waiting_veilid');
       }
 
+      const routeText = st.route_ready ? t('route_ready') : t('route_pending');
       const rb = document.getElementById('route-badge');
-      rb.textContent = st.route_ready ? t('route_ready') : t('route_pending');
+      rb.textContent = st.route_ready ? '● Route' : '○ Route';
+      rb.title = routeText;
       rb.className = 'badge ' + (st.route_ready ? 'ok' : '');
+
+      const netStatusEl = document.getElementById('settings-net-status');
+      if (netStatusEl) {
+        netStatusEl.textContent = `${attText} / ${routeText}`;
+      }
 
       if (st.timeline_key) {
         document.getElementById('tl-wrap').style.display = 'inline';
@@ -699,17 +935,44 @@
       }
 
       const followingJson = JSON.stringify(st.following || []);
+      const blockedJson = JSON.stringify(st.blocked_users || []);
+      const hiddenJson = JSON.stringify(st.hidden_posts || []);
       const followingChanged = followingJson !== lastFollowingJson;
+      const blockedChanged = blockedJson !== lastBlockedJson;
+      const hiddenChanged = hiddenJson !== lastHiddenJson;
       const tlKeyChanged = st.timeline_key !== lastTimelineKey;
       lastFollowingJson = followingJson;
+      lastBlockedJson = blockedJson;
+      lastHiddenJson = hiddenJson;
       lastTimelineKey = st.timeline_key;
 
       if (forceTimeline || followingChanged) {
         renderFollowing(st.following || []);
       }
-      if (forceTimeline || followingChanged || tlKeyChanged) {
-        renderTimeline();
+      if (forceTimeline || blockedChanged) {
+        renderBlockedList(st.blocked_users || []);
       }
+      if (forceTimeline || followingChanged || blockedChanged || hiddenChanged || tlKeyChanged) {
+        renderTimeline(forceTimeline || followingChanged || blockedChanged);
+      }
+      if (st.public_internet_ready && !initialReadyRefreshDone) {
+        initialReadyRefreshDone = true;
+        runBackgroundRefresh();
+      }
+    }
+
+    function renderBlockedList(list) {
+      const el = document.getElementById('blocked-list');
+      if (!list || list.length === 0) {
+        el.innerHTML = '';
+        return;
+      }
+      el.innerHTML = `<div class="hint" style="margin-bottom:6px; padding-top:8px; border-top:1px solid var(--border);">${t('blocked_title')}</div>` + list.map(b => `
+        <div class="follow-item">
+          <div style="font-weight:600; font-size:0.84rem;">${escapeHtml(b.author_name || b.timeline_key.slice(0, 14))}</div>
+          <button class="secondary" data-unblock="${escapeHtml(b.timeline_key)}">${t('unblock')}</button>
+        </div>
+      `).join('');
     }
 
     function renderFollowing(list) {
@@ -738,6 +1001,16 @@
       return (currentStatus.following || []).some(u => u.timeline_key === tlKey);
     }
 
+    function isBlockedUser(tlKey) {
+      if (!tlKey || !currentStatus) return false;
+      return (currentStatus.blocked_users || []).some(b => b.timeline_key === tlKey);
+    }
+
+    function isHiddenPost(manifestKey) {
+      if (!manifestKey || !currentStatus) return false;
+      return (currentStatus.hidden_posts || []).includes(manifestKey);
+    }
+
     function isTrustedComment(c, post, myNodeId) {
       if (myNodeId && c.sender_id === myNodeId) return true;
       if (post.author_timeline_key && c.sender_timeline_key === post.author_timeline_key) return true;
@@ -758,7 +1031,7 @@
     }
 
     function renderCommentsSection(p, myNodeId) {
-      const all = (p.reactions && p.reactions.comments) || [];
+      const all = ((p.reactions && p.reactions.comments) || []).filter(c => !isBlockedUser(c.sender_timeline_key));
       if (all.length === 0) {
         return `<div class="hint" style="margin-bottom:8px;">${t('no_comments')}</div>`;
       }
@@ -803,80 +1076,117 @@
       wrap.innerHTML = renderCommentsBox(post, myNodeId);
     }
 
-    function renderTimeline() {
+    function renderPostArticleHtml(p, myNodeId) {
+      const imgSrc = resolvePostImageSrc(p);
+      const stage = p.is_complete
+        ? 'Complete'
+        : ((p.main_url || p.main_png_b64) ? `Progressive (${p.main_received_chunks}/${p.main_chunk_count})` : `Thumb (${p.main_received_chunks}/${p.main_chunk_count})`);
+      const thumbKb = (p.thumb_bytes / 1024).toFixed(1);
+      const mainKb = p.main_bytes ? (p.main_bytes / 1024).toFixed(1) : '-';
+      const reactions = p.reactions || { likes: [], comments: [] };
+      const likedByMe = myNodeId && reactions.likes.some(l => l.sender_id === myNodeId);
+      const isFaved = favoritesMap.has(p.manifest_key);
+      const canFollow = p.author_timeline_key && (!currentStatus || currentStatus.timeline_key !== p.author_timeline_key);
+      const following = isFollowing(p.author_timeline_key);
+
+      const safePostId = escapeHtml(p.post_id);
+      const safeManifestKey = escapeHtml(p.manifest_key);
+      const safeTlKey = escapeHtml(p.author_timeline_key);
+      return `
+        <article class="post" id="post-${safePostId}">
+          <div class="post-head">
+            <div class="author-wrap">
+              <div class="avatar">${renderAvatarInner(p.author_name, p.author_avatar_png_b64)}</div>
+              <div>
+                <div class="post-author">${escapeHtml(p.author_name)}</div>
+                <div class="hint">${new Date(p.created_at * 1000).toLocaleString()}</div>
+              </div>
+            </div>
+            <div class="row">
+              ${canFollow ? (following
+                ? `<span class="badge ok">${t('following_badge')}</span>`
+                : `<button class="secondary" data-follow="${safeTlKey}">${t('follow_plus')}</button>`) : ''}
+              <button class="secondary" data-copy="${safeManifestKey}">${t('post_key')}</button>
+              <button class="secondary" data-qr="${safeManifestKey}">${t('qr_btn')}</button>
+            </div>
+          </div>
+          ${p.text ? `<div class="post-text">${escapeHtml(p.text)}</div>` : ''}
+          <div class="post-img-wrap" data-zoom="${escapeHtml(imgSrc)}">
+            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" alt="illustration" />` : `<span class="hint">${t('loading_img')}</span>`}
+          </div>
+          <div class="action-bar">
+            <button class="secondary action-btn ${likedByMe ? 'liked' : ''}" data-like="${safeManifestKey}" aria-label="${t('like')}">
+              ${likedByMe ? ICONS.heartFilled : ICONS.heart}<span>${reactions.likes.length}</span>
+            </button>
+            <button class="secondary action-btn" data-toggle-cmt="${safePostId}" aria-label="${t('comment')}">
+              ${ICONS.comment}<span>${reactions.comments.length}</span>
+            </button>
+            <button class="secondary action-btn ${isFaved ? 'faved' : ''}" data-fav="${safeManifestKey}" aria-label="${t('fav')}">
+              ${isFaved ? ICONS.starFilled : ICONS.star}
+            </button>
+            <span class="action-spacer"></span>
+            ${canFollow ? `<button class="secondary action-btn" data-block="${safeTlKey}" data-author="${escapeHtml(p.author_name)}" title="Block" aria-label="Block">${ICONS.block}</button>` : ''}
+            ${canFollow ? `<button class="secondary action-btn" data-report="${safeManifestKey}" data-tl="${safeTlKey}" data-author="${escapeHtml(p.author_name)}" title="Report" aria-label="Report">${ICONS.flag}</button>` : ''}
+            <button class="secondary action-btn" data-toggle-meta="${safePostId}" title="Details" aria-label="Details">${ICONS.info}</button>
+          </div>
+          <div id="cmt-wrap-${safePostId}">${renderCommentsBox(p, myNodeId)}</div>
+          <div class="meta-bar" id="meta-${safePostId}" style="display:${openMeta.has(p.post_id) ? 'flex' : 'none'}">
+            <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${escapeHtml(stage)}</span>
+            <span class="badge">${escapeHtml(p.main_mode || '-')}</span>
+            <span class="badge">Thumb ${thumbKb} KB</span>
+            <span class="badge">Main ${mainKb} KB (${Number(p.main_chunk_count) || 0}ch)</span>
+            <span class="badge">${escapeHtml(p.transport)}</span>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderTimeline(forceRebuild = false) {
       document.getElementById('fav-count').textContent = favoritesMap.size;
       const container = document.getElementById('timeline');
       const source = activeTab === 'favs' ? favoritesMap.values() : postsMap.values();
-      const items = Array.from(source).sort((a, b) => b.created_at - a.created_at);
+      const items = Array.from(source)
+        .filter(p => !isBlockedUser(p.author_timeline_key) && !isHiddenPost(p.manifest_key))
+        .sort((a, b) => b.created_at - a.created_at);
       if (items.length === 0) {
         const emptyMsg = activeTab === 'favs' ? t('empty_favs') : t('empty_home');
+        container.dataset.tab = activeTab;
         container.innerHTML = `<div class="card hint">${emptyMsg}</div>`;
         return;
       }
       const myNodeId = currentStatus ? currentStatus.node_id : null;
+      const canReuse = !forceRebuild && container.dataset.tab === activeTab;
+      container.dataset.tab = activeTab;
 
-      container.innerHTML = items.map(p => {
-        const imgSrc = resolvePostImageSrc(p);
-        const stage = p.is_complete
-          ? 'Complete'
-          : ((p.main_url || p.main_png_b64) ? `Progressive (${p.main_received_chunks}/${p.main_chunk_count})` : `Thumb (${p.main_received_chunks}/${p.main_chunk_count})`);
-        const thumbKb = (p.thumb_bytes / 1024).toFixed(1);
-        const mainKb = p.main_bytes ? (p.main_bytes / 1024).toFixed(1) : '-';
-        const reactions = p.reactions || { likes: [], comments: [] };
-        const likedByMe = myNodeId && reactions.likes.some(l => l.sender_id === myNodeId);
-        const isFaved = favoritesMap.has(p.manifest_key);
-        const showComments = openComments.has(p.post_id);
-        const canFollow = p.author_timeline_key && (!currentStatus || currentStatus.timeline_key !== p.author_timeline_key);
-        const following = isFollowing(p.author_timeline_key);
+      if (!canReuse) {
+        container.innerHTML = items.map(p => renderPostArticleHtml(p, myNodeId)).join('');
+        return;
+      }
 
-        const safePostId = escapeHtml(p.post_id);
-        const safeManifestKey = escapeHtml(p.manifest_key);
-        const safeTlKey = escapeHtml(p.author_timeline_key);
-        return `
-          <article class="post" id="post-${safePostId}">
-            <div class="post-head">
-              <div class="author-wrap">
-                <div class="avatar">${renderAvatarInner(p.author_name, p.author_avatar_png_b64)}</div>
-                <div>
-                  <div class="post-author">${escapeHtml(p.author_name)}</div>
-                  <div class="hint">${new Date(p.created_at * 1000).toLocaleString()}</div>
-                </div>
-              </div>
-              <div class="row">
-                ${canFollow ? (following
-                  ? `<span class="badge ok">${t('following_badge')}</span>`
-                  : `<button class="secondary" data-follow="${safeTlKey}">${t('follow_plus')}</button>`) : ''}
-                <button class="secondary" data-copy="${safeManifestKey}">${t('post_key')}</button>
-                <button class="secondary" data-qr="${safeManifestKey}">${t('qr_btn')}</button>
-              </div>
-            </div>
-            ${p.text ? `<div class="post-text">${escapeHtml(p.text)}</div>` : ''}
-            <div class="post-img-wrap" data-zoom="${escapeHtml(imgSrc)}">
-              ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" loading="lazy" alt="illustration" />` : `<span class="hint">${t('loading_img')}</span>`}
-            </div>
-            <div class="action-bar">
-              <button class="secondary ${likedByMe ? 'liked' : ''}" data-like="${safeManifestKey}">
-                ${likedByMe ? t('like_done') : t('like')} (${reactions.likes.length})
-              </button>
-              <button class="secondary" data-toggle-cmt="${safePostId}">
-                ${t('comment')} (${reactions.comments.length})
-              </button>
-              <button class="secondary ${isFaved ? 'faved' : ''}" data-fav="${safeManifestKey}">
-                ${isFaved ? t('fav_done') : t('fav')}
-              </button>
-              <button class="secondary" data-toggle-meta="${safePostId}" title="Details">ⓘ</button>
-            </div>
-            <div id="cmt-wrap-${safePostId}">${renderCommentsBox(p, myNodeId)}</div>
-            <div class="meta-bar" id="meta-${safePostId}" style="display:${openMeta.has(p.post_id) ? 'flex' : 'none'}">
-              <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${escapeHtml(stage)}</span>
-              <span class="badge">${escapeHtml(p.main_mode || '-')}</span>
-              <span class="badge">Thumb ${thumbKb} KB</span>
-              <span class="badge">Main ${mainKb} KB (${Number(p.main_chunk_count) || 0}ch)</span>
-              <span class="badge">${escapeHtml(p.transport)}</span>
-            </div>
-          </article>
-        `;
-      }).join('');
+      const existingMap = new Map();
+      container.querySelectorAll('article.post').forEach(el => existingMap.set(el.id, el));
+      const desiredIds = items.map(p => 'post-' + p.post_id);
+      const currentIds = Array.from(container.children).map(el => el.id);
+      const sameOrder = desiredIds.length === currentIds.length && desiredIds.every((id, i) => id === currentIds[i]);
+      if (sameOrder) {
+        for (const p of items) {
+          updatePostImageInDom(p.post_id);
+        }
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const p of items) {
+        const el = existingMap.get('post-' + p.post_id);
+        if (el) {
+          frag.appendChild(el);
+        } else {
+          const tmp = document.createElement('div');
+          tmp.innerHTML = renderPostArticleHtml(p, myNodeId).trim();
+          frag.appendChild(tmp.firstElementChild);
+        }
+      }
+      container.replaceChildren(frag);
     }
 
     async function bootstrap() {
@@ -885,8 +1195,20 @@
         if (msg.type === 'status_changed') {
           updateStatusUI(msg);
         } else if (msg.type === 'post_added') {
-          postsMap.set(msg.post.manifest_key, msg.post);
-          renderTimeline();
+          const p = msg.post;
+          if (isBlockedUser(p.author_timeline_key) || isHiddenPost(p.manifest_key)) return;
+          const isNew = !postsMap.has(p.manifest_key);
+          const isMine = currentStatus && p.author_timeline_key === currentStatus.timeline_key;
+          if (!isNew) {
+            postsMap.set(p.manifest_key, p);
+            updatePostImageInDom(p.post_id);
+          } else if (!isMine && (window.scrollY >= 80 || isTypingComment())) {
+            pendingPostsMap.set(p.manifest_key, p);
+            updateNewPostsPill();
+          } else {
+            postsMap.set(p.manifest_key, p);
+            if (!isTypingComment()) renderTimeline();
+          }
         } else if (msg.type === 'image_progress') {
           for (const map of [postsMap, favoritesMap]) {
             for (const p of map.values()) {
@@ -903,7 +1225,9 @@
               }
             }
           }
-          renderTimeline();
+          if (!updatePostImageInDom(msg.post_id) && !isTypingComment()) {
+            renderTimeline();
+          }
         } else if (msg.type === 'reactions_updated') {
           let updatedPost = null;
           for (const map of [postsMap, favoritesMap]) {
@@ -920,20 +1244,20 @@
             const likeBtn = article.querySelector('[data-like]');
             if (likeBtn) {
               likeBtn.classList.toggle('liked', !!likedByMe);
-              likeBtn.textContent = `${likedByMe ? t('like_done') : t('like')} (${msg.reactions.likes.length})`;
+              likeBtn.innerHTML = `${likedByMe ? ICONS.heartFilled : ICONS.heart}<span>${msg.reactions.likes.length}</span>`;
             }
             const cmtBtn = article.querySelector('[data-toggle-cmt]');
             if (cmtBtn) {
-              cmtBtn.textContent = `${t('comment')} (${msg.reactions.comments.length})`;
+              cmtBtn.innerHTML = `${ICONS.comment}<span>${msg.reactions.comments.length}</span>`;
             }
             updatePostComments(updatedPost.post_id);
           } else {
-            renderTimeline();
+            if (!isTypingComment()) renderTimeline();
           }
         } else if (msg.type === 'favorites_updated') {
           favoritesMap.clear();
           msg.favorites.forEach(p => favoritesMap.set(p.manifest_key, p));
-          renderTimeline();
+          if (!isTypingComment()) renderTimeline();
         }
       });
 
@@ -947,7 +1271,7 @@
           ]);
           posts.forEach(p => postsMap.set(p.manifest_key, p));
           favs.forEach(p => favoritesMap.set(p.manifest_key, p));
-          updateStatusUI(st);
+          updateStatusUI(st, true);
           break;
         } catch (_) {
           await new Promise(r => setTimeout(r, 300));
@@ -1108,15 +1432,40 @@
     document.getElementById('bottom-nav').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-nav]');
       if (!btn) return;
-      mobileView = btn.dataset.nav;
+      const targetNav = btn.dataset.nav;
+      if (targetNav === 'home' && mobileView === 'home') {
+        flushPendingPosts(true);
+        runBackgroundRefresh();
+        return;
+      }
+      mobileView = targetNav;
       updateMobileLayout();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
+    document.getElementById('new-posts-pill').addEventListener('click', () => {
+      flushPendingPosts(true);
+    });
+
+    document.getElementById('desktop-settings-btn').addEventListener('click', () => {
+      syncSettingsCardPlacement();
+      document.getElementById('settings-modal').style.display = 'flex';
+    });
+    document.getElementById('settings-close-btn').addEventListener('click', () => {
+      document.getElementById('settings-modal').style.display = 'none';
+    });
+    document.getElementById('settings-modal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) e.currentTarget.style.display = 'none';
+    });
+    window.addEventListener('resize', syncSettingsCardPlacement);
+
     document.getElementById('refresh-btn').addEventListener('click', async (e) => {
       e.target.disabled = true;
       e.target.textContent = t('refreshing');
-      try { await invoke('refresh_home'); } finally {
+      try {
+        await invoke('refresh_home');
+        flushPendingPosts(false);
+      } finally {
         e.target.disabled = false;
         e.target.textContent = t('refresh_btn');
       }
@@ -1127,8 +1476,68 @@
       if (k) invoke('unfollow_user', { key: k });
     });
 
+    document.getElementById('blocked-list').addEventListener('click', (e) => {
+      const k = e.target.dataset.unblock;
+      if (k) invoke('unblock_user', { timelineKey: k });
+    });
+
+    let blockTarget = null;
+    function closeBlockModal() {
+      blockTarget = null;
+      document.getElementById('block-modal').style.display = 'none';
+    }
+    document.getElementById('block-confirm-btn').addEventListener('click', async () => {
+      if (!blockTarget) return;
+      const target = blockTarget;
+      closeBlockModal();
+      try {
+        await invoke('block_user', { timelineKey: target.tlKey, authorName: target.author || '' });
+        purgeBlockedPostsFromCache(target.tlKey);
+      } catch (err) { alert(err); }
+    });
+    document.getElementById('block-cancel-btn').addEventListener('click', closeBlockModal);
+    document.getElementById('block-modal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeBlockModal();
+    });
+
+    let reportTarget = null;
+    document.getElementById('report-block-btn').addEventListener('click', async () => {
+      if (!reportTarget) return;
+      const target = reportTarget;
+      reportTarget = null;
+      document.getElementById('report-modal').style.display = 'none';
+      if (target.tlKey) {
+        await invoke('block_user', { timelineKey: target.tlKey, authorName: target.author || '' });
+        purgeBlockedPostsFromCache(target.tlKey);
+      } else if (target.manifestKey) {
+        await invoke('hide_post', { manifestKey: target.manifestKey });
+      }
+    });
+    document.getElementById('report-hide-btn').addEventListener('click', async () => {
+      if (!reportTarget) return;
+      const target = reportTarget;
+      reportTarget = null;
+      document.getElementById('report-modal').style.display = 'none';
+      if (target.manifestKey) {
+        await invoke('hide_post', { manifestKey: target.manifestKey });
+      }
+    });
+    document.getElementById('report-contact-btn').addEventListener('click', () => {
+      invoke('open_external_url', { url: 'https://github.com/moli-green/moli-sns/issues' }).catch(err => alert(err));
+    });
+    document.getElementById('report-close-btn').addEventListener('click', () => {
+      reportTarget = null;
+      document.getElementById('report-modal').style.display = 'none';
+    });
+    document.getElementById('report-modal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) {
+        reportTarget = null;
+        e.currentTarget.style.display = 'none';
+      }
+    });
+
     document.getElementById('timeline').addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-like],[data-toggle-cmt],[data-toggle-untrusted],[data-toggle-meta],[data-fav],[data-send-cmt],[data-follow],[data-copy],[data-qr],[data-zoom]');
+      const btn = e.target.closest('[data-like],[data-toggle-cmt],[data-toggle-untrusted],[data-toggle-meta],[data-fav],[data-send-cmt],[data-follow],[data-block],[data-report],[data-copy],[data-qr],[data-zoom]');
       if (!btn) return;
       if (btn.dataset.like) {
         try { await invoke('send_reaction', { manifestKey: btn.dataset.like, kind: 'like', text: null }); } catch (err) { alert(err); }
@@ -1161,6 +1570,12 @@
         } catch (err) { alert(err); }
       } else if (btn.dataset.follow) {
         try { await invoke('follow_user', { key: btn.dataset.follow }); } catch (err) { alert(err); }
+      } else if (btn.dataset.block) {
+        blockTarget = { tlKey: btn.dataset.block, author: btn.dataset.author || '' };
+        document.getElementById('block-modal').style.display = 'flex';
+      } else if (btn.dataset.report) {
+        reportTarget = { manifestKey: btn.dataset.report, tlKey: btn.dataset.tl || '', author: btn.dataset.author || '' };
+        document.getElementById('report-modal').style.display = 'flex';
       } else if (btn.dataset.copy) {
         navigator.clipboard.writeText(btn.dataset.copy);
         btn.textContent = t('copied');
@@ -1313,11 +1728,15 @@
       if (now - lastResumeMs < 5000) return;
       lastResumeMs = now;
       invoke('on_app_resume').catch(() => {});
+      runBackgroundRefresh();
     }
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') triggerAppResume();
     });
     window.addEventListener('focus', triggerAppResume);
+    setInterval(() => {
+      if (document.visibilityState === 'visible') runBackgroundRefresh();
+    }, 90000);
 
     applyI18n();
     updateMobileLayout();

@@ -185,6 +185,8 @@ impl MoliNode {
             cached_posts: posts.iter().take(MAX_TIMELINE_POSTS).cloned().collect(),
             favorites: favorites.iter().take(MAX_FAVORITES).cloned().collect(),
             pending_reactions: Vec::new(),
+            blocked_users: Vec::new(),
+            hidden_posts: Vec::new(),
         };
         drop(favorites);
         drop(posts);
@@ -209,6 +211,8 @@ impl MoliNode {
             timeline_key: st.timeline_key.as_ref().map(|k| k.to_string()),
             node_id: Some(st.user_id.clone()),
             following: st.following.clone(),
+            blocked_users: Vec::new(),
+            hidden_posts: Vec::new(),
         }
     }
 

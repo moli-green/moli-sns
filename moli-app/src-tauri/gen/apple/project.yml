@@ -45,6 +45,7 @@ targets:
       path: moli-app_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Used to scan QR codes for Timeline Keys and Post Keys.
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]

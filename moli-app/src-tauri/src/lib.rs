@@ -13,7 +13,7 @@ use moli_core::protocol::{
     PostManifest, PostReactions, ReactionKind, UserTimeline,
 };
 use moli_core::state::{
-    AccountState, FollowedUser, MAX_FAVORITES, MAX_TIMELINE_POSTS, NodeEvent, NodeStatus,
+    AccountState, BlockedUser, FollowedUser, MAX_FAVORITES, MAX_TIMELINE_POSTS, NodeEvent, NodeStatus,
     OwnedReactionRecord, REHYDRATE_FAVORITE_LIMIT, REHYDRATE_INTERVAL_SECS, REHYDRATE_OWNED_LIMIT,
     UiPost, export_account_backup, import_account_backup,
 };
@@ -175,6 +175,8 @@ impl MoliNode {
             timeline_key: st.account.timeline_key.clone(),
             node_id: Some(st.account.user_id.clone()),
             following: st.account.following.clone(),
+            blocked_users: st.account.blocked_users.clone(),
+            hidden_posts: st.account.hidden_posts.clone(),
         }
     }
 
@@ -806,6 +808,88 @@ impl MoliNode {
         }
         self.save_state().await;
         let status = self.status().await;
+        let _ = self.event_tx.send(NodeEvent::StatusChanged(status.clone()));
+        Ok(status)
+    }
+
+    pub async fn block_user(
+        &self,
+        timeline_key_str: &str,
+        author_name: &str,
+    ) -> Result<NodeStatus> {
+        let key_trimmed = timeline_key_str.trim().to_string();
+        if key_trimmed.is_empty() {
+            bail!("timeline key is empty");
+        }
+        let favorites = {
+            let mut st = self.state.write().await;
+            st.account.following.retain(|u| u.timeline_key != key_trimmed);
+            st.account
+                .blocked_users
+                .retain(|b| b.timeline_key != key_trimmed);
+            st.account.blocked_users.push(BlockedUser {
+                timeline_key: key_trimmed.clone(),
+                author_name: author_name.chars().take(64).collect(),
+                blocked_at: Utc::now().timestamp(),
+            });
+            st.account
+                .favorites
+                .retain(|p| p.author_timeline_key.as_deref() != Some(&key_trimmed));
+            st.account.favorites.clone()
+        };
+        {
+            let mut posts = self.posts.write().await;
+            posts.retain(|p| p.author_timeline_key.as_deref() != Some(&key_trimmed));
+        }
+        self.save_state().await;
+        let status = self.status().await;
+        let _ = self.event_tx.send(NodeEvent::FavoritesUpdated { favorites });
+        let _ = self.event_tx.send(NodeEvent::StatusChanged(status.clone()));
+        Ok(status)
+    }
+
+    pub async fn unblock_user(&self, timeline_key_str: &str) -> Result<NodeStatus> {
+        let key_trimmed = timeline_key_str.trim();
+        {
+            self.state
+                .write()
+                .await
+                .account
+                .blocked_users
+                .retain(|b| b.timeline_key != key_trimmed);
+        }
+        self.save_state().await;
+        let status = self.status().await;
+        let _ = self.event_tx.send(NodeEvent::StatusChanged(status.clone()));
+        Ok(status)
+    }
+
+    pub async fn hide_post(&self, manifest_key: &str) -> Result<NodeStatus> {
+        let key_trimmed = manifest_key.trim().to_string();
+        if key_trimmed.is_empty() {
+            bail!("manifest key is empty");
+        }
+        let favorites = {
+            let mut st = self.state.write().await;
+            if !st.account.hidden_posts.contains(&key_trimmed) {
+                st.account.hidden_posts.push(key_trimmed.clone());
+                if st.account.hidden_posts.len() > 500 {
+                    let excess = st.account.hidden_posts.len() - 500;
+                    st.account.hidden_posts.drain(0..excess);
+                }
+            }
+            st.account
+                .favorites
+                .retain(|p| p.manifest_key != key_trimmed);
+            st.account.favorites.clone()
+        };
+        {
+            let mut posts = self.posts.write().await;
+            posts.retain(|p| p.manifest_key != key_trimmed);
+        }
+        self.save_state().await;
+        let status = self.status().await;
+        let _ = self.event_tx.send(NodeEvent::FavoritesUpdated { favorites });
         let _ = self.event_tx.send(NodeEvent::StatusChanged(status.clone()));
         Ok(status)
     }
@@ -1510,6 +1594,37 @@ async fn unfollow_user(state: State<'_, NodeState>, key: String) -> Result<NodeS
 }
 
 #[tauri::command]
+async fn block_user(
+    state: State<'_, NodeState>,
+    timeline_key: String,
+    author_name: String,
+) -> Result<NodeStatus, String> {
+    let node = get_node(&state).await?;
+    node.block_user(&timeline_key, &author_name)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn unblock_user(
+    state: State<'_, NodeState>,
+    timeline_key: String,
+) -> Result<NodeStatus, String> {
+    let node = get_node(&state).await?;
+    node.unblock_user(&timeline_key)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn hide_post(state: State<'_, NodeState>, manifest_key: String) -> Result<NodeStatus, String> {
+    let node = get_node(&state).await?;
+    node.hide_post(&manifest_key)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn refresh_home(state: State<'_, NodeState>) -> Result<(), String> {
     let node = get_node(&state).await?;
     node.refresh_home_timeline()
@@ -1569,6 +1684,59 @@ async fn import_backup(state: State<'_, NodeState>, json: String) -> Result<Node
         .map_err(|e| format!("{e:#}"))
 }
 
+#[tauri::command]
+async fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only http/https URLs are allowed".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("failed to open url: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "ios")]
+    {
+        app.run_on_main_thread(move || {
+            use objc2_foundation::{MainThreadMarker, NSDictionary, NSString, NSURL};
+            use objc2_ui_kit::UIApplication;
+            if let Some(mtm) = MainThreadMarker::new() {
+                let ns_str = NSString::from_str(&url);
+                if let Some(ns_url) = NSURL::URLWithString(&ns_str) {
+                    let ui_app = UIApplication::sharedApplication(mtm);
+                    let opts = NSDictionary::new();
+                    unsafe {
+                        ui_app.openURL_options_completionHandler(&ns_url, &opts, None);
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("failed to dispatch url open: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("failed to open url: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| format!("failed to open url: {e}"))?;
+        return Ok(());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -1623,12 +1791,16 @@ pub fn run() {
             fetch_post_by_key,
             follow_user,
             unfollow_user,
+            block_user,
+            unblock_user,
+            hide_post,
             refresh_home,
             send_reaction,
             toggle_favorite,
             export_backup,
             import_backup,
             on_app_resume,
+            open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

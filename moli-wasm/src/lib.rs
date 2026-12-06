@@ -105,6 +105,8 @@ fn build_status(n: &WasmNode) -> NodeStatus {
         timeline_key: n.account.timeline_key.clone(),
         node_id: Some(n.account.user_id.clone()),
         following: n.account.following.clone(),
+        blocked_users: n.account.blocked_users.clone(),
+        hidden_posts: n.account.hidden_posts.clone(),
     }
 }
 

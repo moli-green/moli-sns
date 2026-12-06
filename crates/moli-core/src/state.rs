@@ -22,6 +22,15 @@ pub struct PendingReaction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockedUser {
+    pub timeline_key: String,
+    #[serde(default)]
+    pub author_name: String,
+    #[serde(default)]
+    pub blocked_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FollowedUser {
     pub timeline_key: String,
     pub author_name: String,
@@ -64,6 +73,10 @@ pub struct AccountState {
     pub favorites: Vec<UiPost>,
     #[serde(default)]
     pub pending_reactions: Vec<PendingReaction>,
+    #[serde(default)]
+    pub blocked_users: Vec<BlockedUser>,
+    #[serde(default)]
+    pub hidden_posts: Vec<String>,
 }
 
 impl AccountState {
@@ -150,6 +163,8 @@ pub fn import_account_backup(json_str: &str) -> Result<AccountState> {
         cached_posts: Vec::new(),
         favorites: Vec::new(),
         pending_reactions: Vec::new(),
+        blocked_users: Vec::new(),
+        hidden_posts: Vec::new(),
     })
 }
 
@@ -165,6 +180,10 @@ pub struct NodeStatus {
     pub timeline_key: Option<String>,
     pub node_id: Option<String>,
     pub following: Vec<FollowedUser>,
+    #[serde(default)]
+    pub blocked_users: Vec<BlockedUser>,
+    #[serde(default)]
+    pub hidden_posts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
