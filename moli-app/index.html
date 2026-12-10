@@ -349,11 +349,7 @@
       <a class="badge" href="./help.html" title="Manual" style="text-decoration:none; color:var(--text);">❓</a>
       <span id="att-badge" class="badge warn" title="Veilid Network">● Net</span>
       <span id="route-badge" class="badge" title="Private Route">● Route</span>
-      <span id="tl-wrap" style="display:none;">
-        <span id="tl-key-label" data-i18n="my_timeline_key">My Timeline Key</span><span id="tl-key-colon">: </span><code id="tl-key" class="mono"></code>
-        <button class="secondary" id="copy-tl-btn" data-i18n="copy">Copy</button>
-        <button class="secondary" id="qr-tl-btn" data-i18n="qr_btn">QR</button>
-      </span>
+      <button class="secondary" id="qr-tl-btn" style="display:none;" data-i18n="timeline_key_btn">Timeline Key</button>
     </div>
   </header>
 
@@ -444,6 +440,7 @@
   <div id="qr-modal" class="modal">
     <div class="qr-card">
       <h2 id="qr-title" style="margin:0;">QR</h2>
+      <div id="qr-hint" class="hint" style="line-height:1.45;"></div>
       <div id="qr-svg" class="qr-box"></div>
       <div id="qr-key-text" class="qr-key-text"></div>
       <div class="row" style="width:100%; justify-content:center;">
@@ -504,7 +501,10 @@
 
     const I18N = {
       ja: {
-        my_timeline_key: 'My Timeline Key',
+        my_timeline_key: 'Timeline Key',
+        timeline_key_btn: 'Timeline Key',
+        qr_timeline_hint: '公開用のキーです（秘密鍵ではありません）。他の人に共有するとフォローしてもらえます。',
+        qr_post_hint: '公開用の投稿キーです。共有すると他の人がこの投稿を直接取得できます。',
         copy: 'コピー',
         copied: 'コピー済み',
         compose_title: 'イラストを投稿',
@@ -583,7 +583,10 @@
         route_pending: 'PrivateRoute: 待機中',
       },
       en: {
-        my_timeline_key: 'My Timeline Key',
+        my_timeline_key: 'Timeline Key',
+        timeline_key_btn: 'Timeline Key',
+        qr_timeline_hint: 'Public key safe to share (not a private key). Share it so others can follow you.',
+        qr_post_hint: 'Public post key safe to share. Others can use it to fetch this post directly.',
         copy: 'Copy',
         copied: 'Copied!',
         compose_title: 'Post Illustration',
@@ -925,8 +928,7 @@
       }
 
       if (st.timeline_key) {
-        document.getElementById('tl-wrap').style.display = 'inline';
-        document.getElementById('tl-key').textContent = st.timeline_key;
+        document.getElementById('qr-tl-btn').style.display = 'inline-block';
       }
 
       const followingJson = JSON.stringify(st.following || []);
@@ -1101,8 +1103,7 @@
               ${canFollow ? (following
                 ? `<span class="badge ok">${t('following_badge')}</span>`
                 : `<button class="secondary" data-follow="${safeTlKey}">${t('follow_plus')}</button>`) : ''}
-              <button class="secondary" data-copy="${safeManifestKey}">${t('post_key')}</button>
-              <button class="secondary" data-qr="${safeManifestKey}">${t('qr_btn')}</button>
+              <button class="secondary" data-qr="${safeManifestKey}">${t('post_key')}</button>
             </div>
           </div>
           ${p.text ? `<div class="post-text">${escapeHtml(p.text)}</div>` : ''}
@@ -1296,12 +1297,6 @@
       currentLang = currentLang === 'ja' ? 'en' : 'ja';
       localStorage.setItem('moli_lang', currentLang);
       applyI18n();
-    });
-
-    document.getElementById('copy-tl-btn').addEventListener('click', (e) => {
-      navigator.clipboard.writeText(document.getElementById('tl-key').textContent);
-      e.target.textContent = t('copied');
-      setTimeout(() => e.target.textContent = t('copy'), 1200);
     });
 
     document.getElementById('post-form').addEventListener('submit', async (e) => {
@@ -1548,12 +1543,8 @@
       } else if (btn.dataset.report) {
         reportTarget = { manifestKey: btn.dataset.report, tlKey: btn.dataset.tl || '', author: btn.dataset.author || '' };
         document.getElementById('report-modal').style.display = 'flex';
-      } else if (btn.dataset.copy) {
-        navigator.clipboard.writeText(btn.dataset.copy);
-        btn.textContent = t('copied');
-        setTimeout(() => btn.textContent = t('post_key'), 1200);
       } else if (btn.dataset.qr) {
-        openQrModal(t('post_key'), btn.dataset.qr);
+        openQrModal(t('post_key'), btn.dataset.qr, t('qr_post_hint'));
       } else if (btn.dataset.zoom) {
         document.getElementById('lightbox-img').src = btn.dataset.zoom;
         document.getElementById('lightbox').style.display = 'flex';
@@ -1566,10 +1557,11 @@
 
     // --- QR Code Display & Scan ---
     let currentQrKey = '';
-    function openQrModal(title, key) {
+    function openQrModal(title, key, hint = '') {
       if (!key) return;
       currentQrKey = key;
       document.getElementById('qr-title').textContent = title;
+      document.getElementById('qr-hint').textContent = hint;
       document.getElementById('qr-svg').innerHTML = renderQrSvg(key, 220);
       document.getElementById('qr-key-text').textContent = key;
       document.getElementById('qr-copy-btn').textContent = t('copy');
@@ -1577,8 +1569,8 @@
     }
 
     document.getElementById('qr-tl-btn').addEventListener('click', () => {
-      const key = document.getElementById('tl-key').textContent.trim();
-      openQrModal(t('my_timeline_key'), key);
+      const key = currentStatus?.timeline_key?.trim() || '';
+      openQrModal(t('my_timeline_key'), key, t('qr_timeline_hint'));
     });
     document.getElementById('qr-copy-btn').addEventListener('click', (e) => {
       if (!currentQrKey) return;
