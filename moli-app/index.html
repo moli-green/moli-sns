@@ -375,7 +375,7 @@
       </div>
 
       <div class="card" id="card-profile">
-        <h2 data-i18n="profile_title">プロフィール &amp; 鍵バックアップ</h2>
+        <h2 data-i18n="profile_title">プロフィール &amp; 設定</h2>
         <div class="row" style="margin-bottom:10px;">
           <div id="prof-avatar-preview" class="avatar lg">?</div>
           <div style="flex:1;">
@@ -391,11 +391,6 @@
           <span id="prof-msg" class="hint"></span>
         </div>
         <div class="row" style="padding-top:8px; border-top:1px solid var(--border); flex-wrap:wrap;">
-          <button class="secondary" id="export-key-btn" data-i18n="export_key">🔑 鍵バックアップ</button>
-          <label class="secondary" style="padding:5px 10px; border-radius:8px; cursor:pointer; font-size:0.78rem; background:var(--surface2); border:1px solid var(--border);">
-            <span data-i18n="import_key">📥 鍵を復元</span>
-            <input id="import-key-file" type="file" accept=".json" style="display:none;" />
-          </label>
           <button class="secondary" id="lang-toggle-btn" title="Language">🌐 EN/JA</button>
         </div>
         <div id="settings-net-status" class="hint" style="margin-top:8px;"></div>
@@ -519,7 +514,7 @@
         post_btn: 'Veilid に投稿',
         encoding_jxl: 'JXL エンコード中...',
         publishing_dht: 'Veilid DHT へ投稿中...',
-        profile_title: 'プロフィール & 鍵バックアップ',
+        profile_title: 'プロフィール & 設定',
         avatar_hint: 'アイコン画像（128x128 JXL へ変換）',
         name_placeholder: '表示名',
         bio_placeholder: '自己紹介・描いているジャンルなど...',
@@ -598,7 +593,7 @@
         post_btn: 'Publish to Veilid',
         encoding_jxl: 'Encoding JXL...',
         publishing_dht: 'Publishing to DHT...',
-        profile_title: 'Profile & Key Backup',
+        profile_title: 'Profile & Settings',
         avatar_hint: 'Avatar image (converted to 128x128 JXL)',
         name_placeholder: 'Display name',
         bio_placeholder: 'Bio / art genres...',
@@ -1370,29 +1365,6 @@
 
     document.getElementById('save-prof-btn').addEventListener('click', () => handleSaveProfile(false));
     document.getElementById('clear-avatar-btn').addEventListener('click', () => handleSaveProfile(true));
-
-    document.getElementById('export-key-btn').addEventListener('click', async () => {
-      const json = await invoke('export_backup');
-      const blob = new Blob([json], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `moli-sns-backup-${(currentStatus?.author_name || 'user')}.json`;
-      a.click();
-    });
-
-    document.getElementById('import-key-file').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const json = await file.text();
-        await invoke('import_backup', { json });
-        alert(t('restore_ok'));
-      } catch (err) {
-        alert(t('restore_err') + err);
-      } finally {
-        e.target.value = '';
-      }
-    });
 
     document.getElementById('follow-btn').addEventListener('click', async () => {
       const errEl = document.getElementById('fetch-err');

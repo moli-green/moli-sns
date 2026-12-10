@@ -50,9 +50,12 @@ struct NodeState(Arc<tokio::sync::RwLock<Option<Arc<MoliNode>>>>);
 impl MoliNode {
     pub async fn start(default_name: String, data_dir: PathBuf) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&data_dir).context("failed to create data_dir")?;
+        set_private_dir_perms(&data_dir);
         let images_dir = data_dir.join("images");
         std::fs::create_dir_all(&images_dir).context("failed to create images_dir")?;
+        set_private_dir_perms(&images_dir);
         let state_path = data_dir.join("moli_state.json");
+        set_private_file_perms(&state_path);
         let persisted = load_persisted(&state_path, &default_name);
 
         let data_str = data_dir.to_string_lossy().to_string();
@@ -66,7 +69,7 @@ impl MoliNode {
         config.network.protocol.udp.listen_address = ":0".to_string();
         config.network.protocol.tcp.listen_address = ":0".to_string();
         config.network.protocol.ws.listen = false;
-        config.protected_store.always_use_insecure_storage = true;
+        config.protected_store.always_use_insecure_storage = false;
         config.protected_store.allow_insecure_fallback = true;
 
         let (event_tx, _) = broadcast::channel(256);
@@ -156,10 +159,10 @@ impl MoliNode {
             .cloned()
             .collect();
 
-        if let Ok(json) = serde_json::to_string_pretty(&account)
-            && let Err(e) = tokio::fs::write(&self.state_path, json).await
-        {
-            warn!("failed to save state: {e}");
+        if let Ok(json) = serde_json::to_string_pretty(&account) {
+            if let Err(e) = write_private_file(&self.state_path, json.as_bytes()).await {
+                warn!("failed to save state: {e}");
+            }
         }
     }
 
@@ -189,30 +192,13 @@ impl MoliNode {
     }
 
     pub async fn read_image_b64(&self, filename: &str) -> Result<String> {
-        if filename.contains('/') || filename.contains('\\') || filename.contains("..") {
-            bail!("invalid filename");
-        }
-        let bytes = tokio::fs::read(self.images_dir.join(filename)).await?;
+        let path = resolve_safe_image_path(&self.images_dir, filename)?;
+        let bytes = tokio::fs::read(&path).await?;
         Ok(BASE64.encode(bytes))
     }
 
     async fn save_image_file(&self, filename: &str, png_bytes: &[u8]) -> String {
-        let safe_name: String = filename
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect::<String>()
-            .replace("..", "_");
-        let safe_name = if safe_name.is_empty() || safe_name.starts_with('.') {
-            format!("img_{}.png", Uuid::new_v4())
-        } else {
-            safe_name
-        };
+        let safe_name = sanitize_image_filename(filename);
         let path = self.images_dir.join(&safe_name);
         if let Err(e) = tokio::fs::write(&path, png_bytes).await {
             warn!("failed to cache image {safe_name}: {e}");
@@ -362,15 +348,24 @@ impl MoliNode {
         sender_timeline_key: Option<String>,
         kind: ReactionKind,
     ) -> Result<PostReactions> {
-        let owned = self
-            .state
-            .read()
-            .await
-            .account
-            .owned_reactions
-            .get(manifest_key)
-            .cloned()
-            .ok_or_else(|| anyhow!("post is not owned by this node"))?;
+        let owned = {
+            let st = self.state.read().await;
+            if let Some(ref tl_key) = sender_timeline_key {
+                if st
+                    .account
+                    .blocked_users
+                    .iter()
+                    .any(|b| b.timeline_key == tl_key.trim())
+                {
+                    bail!("sender is blocked");
+                }
+            }
+            st.account
+                .owned_reactions
+                .get(manifest_key)
+                .cloned()
+                .ok_or_else(|| anyhow!("post is not owned by this node"))?
+        };
 
         let rkey = RecordKey::from_str(&owned.reactions_key)?;
         let owner_kp = KeyPair::from_str(&owned.reactions_owner)?;
@@ -1686,9 +1681,7 @@ async fn import_backup(state: State<'_, NodeState>, json: String) -> Result<Node
 
 #[tauri::command]
 async fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("Only http/https URLs are allowed".to_string());
-    }
+    validate_external_url(&url).map_err(|e| format!("{e:#}"))?;
     #[cfg(target_os = "macos")]
     {
         let _ = app;
@@ -1804,4 +1797,225 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+fn set_private_dir_perms(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
+fn set_private_file_perms(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if path.exists() {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
+async fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    let tmp_path = path.with_extension("json.tmp");
+    tokio::fs::write(&tmp_path, bytes).await?;
+    set_private_file_perms(&tmp_path);
+    tokio::fs::rename(&tmp_path, path).await?;
+    set_private_file_perms(path);
+    Ok(())
+}
+
+fn validate_image_filename(filename: &str) -> Result<()> {
+    if filename.is_empty() || filename.len() > 128 {
+        bail!("invalid filename length");
+    }
+    if filename.starts_with('.') || filename.contains("..") {
+        bail!("invalid filename");
+    }
+    if !filename.ends_with(".png") {
+        bail!("only .png files are allowed");
+    }
+    if !filename
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+    {
+        bail!("invalid filename characters");
+    }
+    let mut comps = std::path::Path::new(filename).components();
+    match (comps.next(), comps.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(()),
+        _ => bail!("invalid filename path components"),
+    }
+}
+
+fn sanitize_image_filename(filename: &str) -> String {
+    let mut safe: String = filename
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .replace("..", "_");
+    while safe.starts_with('.') {
+        safe.remove(0);
+    }
+    if !safe.ends_with(".png") {
+        safe.push_str(".png");
+    }
+    if safe.len() > 120 || validate_image_filename(&safe).is_err() {
+        format!("img_{}.png", Uuid::new_v4())
+    } else {
+        safe
+    }
+}
+
+fn resolve_safe_image_path(images_dir: &std::path::Path, filename: &str) -> Result<PathBuf> {
+    validate_image_filename(filename)?;
+    let canon_dir = std::fs::canonicalize(images_dir).context("failed to canonicalize images_dir")?;
+    let candidate = canon_dir.join(filename);
+    let canon_target = std::fs::canonicalize(&candidate).context("image file not found")?;
+    if !canon_target.starts_with(&canon_dir) {
+        bail!("path traversal detected");
+    }
+    Ok(canon_target)
+}
+
+fn validate_external_url(url: &str) -> Result<()> {
+    if url.is_empty() || url.len() > 2048 {
+        bail!("invalid URL length");
+    }
+    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        bail!("URL contains forbidden whitespace or control characters");
+    }
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        bail!("only http/https URLs are allowed");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_path_traversal_filenames() {
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".hidden.png",
+            "../moli_state.json",
+            "../secret.png",
+            "sub/dir.png",
+            "sub\\dir.png",
+            "/etc/passwd",
+            "/tmp/test.png",
+            "foo..bar.png",
+            "moli_state.json",
+            "image.png\0.txt",
+            "image%2f.png",
+        ] {
+            assert!(
+                validate_image_filename(bad).is_err(),
+                "expected invalid filename to be rejected: {bad:?}"
+            );
+        }
+        assert!(validate_image_filename("thumb_abc123-456.png").is_ok());
+    }
+
+    #[test]
+    fn sanitize_always_produces_valid_png_name() {
+        for raw in ["../../etc/passwd", ".env", "", "thumb_abc123.png", "a/b\\c"] {
+            let clean = sanitize_image_filename(raw);
+            assert!(
+                validate_image_filename(&clean).is_ok(),
+                "sanitized name {clean:?} from {raw:?} must be valid"
+            );
+        }
+    }
+
+    #[test]
+    fn blocks_symlink_escape_outside_images_dir() {
+        let base = std::env::temp_dir().join(format!("moli_sec_test_{}", Uuid::new_v4()));
+        let images_dir = base.join("images");
+        std::fs::create_dir_all(&images_dir).unwrap();
+        let outside_file = base.join("secret.png");
+        std::fs::write(&outside_file, b"secret").unwrap();
+        let good_file = images_dir.join("ok_1.png");
+        std::fs::write(&good_file, b"ok").unwrap();
+
+        assert!(resolve_safe_image_path(&images_dir, "ok_1.png").is_ok());
+
+        #[cfg(unix)]
+        {
+            let link_path = images_dir.join("escape.png");
+            std::os::unix::fs::symlink(&outside_file, &link_path).unwrap();
+            assert!(resolve_safe_image_path(&images_dir, "escape.png").is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn private_state_file_uses_0600_permissions() {
+        let base = std::env::temp_dir().join(format!("moli_perm_test_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        set_private_dir_perms(&base);
+        let state_file = base.join("moli_state.json");
+        write_private_file(&state_file, b"{}").await.unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let file_mode = std::fs::metadata(&state_file).unwrap().permissions().mode() & 0o777;
+            let dir_mode = std::fs::metadata(&base).unwrap().permissions().mode() & 0o777;
+            assert_eq!(file_mode, 0o600);
+            assert_eq!(dir_mode, 0o700);
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn validates_external_urls_strictly() {
+        assert!(validate_external_url("https://github.com/moli-green/moli-sns/issues").is_ok());
+        for bad in [
+            "",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,<script>alert(1)</script>",
+            "https://example.com/\nfoo",
+            "https://example.com/ with space",
+        ] {
+            assert!(
+                validate_external_url(bad).is_err(),
+                "expected URL to be rejected: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tauri_conf_enforces_non_null_csp() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"]
+            .as_str()
+            .expect("app.security.csp must be a non-null string");
+        assert!(csp.contains("default-src 'self'"));
+        assert!(csp.contains("object-src 'none'"));
+        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
+    }
 }

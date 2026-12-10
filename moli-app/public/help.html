@@ -84,7 +84,7 @@
   <header>
     <div class="brand">Dewil — Manual</div>
     <div class="row">
-      <button id="lang-btn" onclick="toggleLang()">🌐 English</button>
+      <button id="lang-btn">🌐 English</button>
       <a class="btn" href="./index.html" id="back-link">← アプリに戻る</a>
     </div>
   </header>
@@ -155,20 +155,6 @@
     </div>
   </main>
 
-  <script>
-    let lang = localStorage.getItem('moli_lang') || ((navigator.language || '').startsWith('ja') ? 'ja' : 'en');
-    function apply() {
-      document.body.classList.toggle('en', lang === 'en');
-      document.documentElement.lang = lang;
-      document.getElementById('lang-btn').textContent = lang === 'ja' ? '🌐 English' : '🌐 日本語';
-      document.getElementById('back-link').textContent = lang === 'ja' ? '← アプリに戻る' : '← Back to App';
-    }
-    function toggleLang() {
-      lang = lang === 'ja' ? 'en' : 'ja';
-      localStorage.setItem('moli_lang', lang);
-      apply();
-    }
-    apply();
-  </script>
+  <script src="./help.js" defer></script>
 </body>
 </html>

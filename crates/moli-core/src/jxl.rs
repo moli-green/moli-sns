@@ -7,6 +7,24 @@ use jxl_oxide::{InitializeResult, JxlImage, Render};
 
 use crate::protocol::{CHUNK_SIZE, ImageMeta, ImageMode, ImageProfile};
 
+pub const MAX_JXL_INPUT_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_JXL_DIMENSION: u32 = 4096;
+pub const MAX_JXL_PIXELS: u64 = 16_777_216;
+
+pub fn validate_jxl_dimensions(width: u32, height: u32) -> Result<()> {
+    if width == 0 || height == 0 {
+        bail!("invalid JXL dimensions: {width}x{height}");
+    }
+    if width > MAX_JXL_DIMENSION || height > MAX_JXL_DIMENSION {
+        bail!("JXL dimensions {width}x{height} exceed limit ({MAX_JXL_DIMENSION}px)");
+    }
+    let pixels = (width as u64).saturating_mul(height as u64);
+    if pixels > MAX_JXL_PIXELS {
+        bail!("JXL pixel count {pixels} exceeds limit ({MAX_JXL_PIXELS})");
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct EncodedImage {
     pub meta: ImageMeta,
@@ -45,6 +63,9 @@ pub fn build_encoded_image(
 
 /// Decode a complete JXL binary into PNG bytes.
 pub fn decode_jxl_to_png(jxl_bytes: &[u8]) -> Result<Vec<u8>> {
+    if jxl_bytes.len() > MAX_JXL_INPUT_BYTES {
+        bail!("JXL payload too large ({} bytes)", jxl_bytes.len());
+    }
     let mut uninit = JxlImage::builder().build_uninit();
     uninit
         .feed_bytes(jxl_bytes)
@@ -56,6 +77,7 @@ pub fn decode_jxl_to_png(jxl_bytes: &[u8]) -> Result<Vec<u8>> {
         InitializeResult::Initialized(img) => img,
         InitializeResult::NeedMoreData(_) => bail!("incomplete JXL header"),
     };
+    validate_jxl_dimensions(img.width(), img.height())?;
     img.finalize()
         .map_err(|e| anyhow::anyhow!("jxl finalize: {e}"))?;
     let render = img
@@ -66,6 +88,9 @@ pub fn decode_jxl_to_png(jxl_bytes: &[u8]) -> Result<Vec<u8>> {
 
 /// Decode a complete JXL binary into `(width, height, rgba_bytes)`.
 pub fn decode_jxl_to_rgba(jxl_bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+    if jxl_bytes.len() > MAX_JXL_INPUT_BYTES {
+        bail!("JXL payload too large ({} bytes)", jxl_bytes.len());
+    }
     let mut uninit = JxlImage::builder().build_uninit();
     uninit
         .feed_bytes(jxl_bytes)
@@ -77,6 +102,7 @@ pub fn decode_jxl_to_rgba(jxl_bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
         InitializeResult::Initialized(img) => img,
         InitializeResult::NeedMoreData(_) => bail!("incomplete JXL header"),
     };
+    validate_jxl_dimensions(img.width(), img.height())?;
     img.finalize()
         .map_err(|e| anyhow::anyhow!("jxl finalize: {e}"))?;
     let render = img
@@ -125,6 +151,10 @@ impl ProgressiveJxlDecoder {
     pub fn push_chunk(&mut self, chunk_index: usize, data: Vec<u8>) -> Result<ProgressiveStep> {
         if chunk_index >= self.chunk_count {
             bail!("chunk_index {chunk_index} out of range ({})", self.chunk_count);
+        }
+        let current_bytes: usize = self.received_chunks.values().map(|c| c.len()).sum();
+        if current_bytes.saturating_add(data.len()) > MAX_JXL_INPUT_BYTES {
+            bail!("progressive JXL payload exceeds max size ({MAX_JXL_INPUT_BYTES} bytes)");
         }
         self.received_chunks.entry(chunk_index).or_insert(data);
 
@@ -208,6 +238,7 @@ impl ProgressiveJxlDecoder {
                     self.uninit = Some(u);
                 }
                 InitializeResult::Initialized(img) => {
+                    validate_jxl_dimensions(img.width(), img.height())?;
                     self.initialized = Some(img);
                 }
             }
@@ -280,4 +311,26 @@ pub fn render_to_png(render: &Render) -> Result<Vec<u8>> {
         .write_to(&mut out, ImageFormat::Png)
         .context("failed to encode PNG")?;
     Ok(out.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_oversized_or_zero_jxl_dimensions() {
+        assert!(validate_jxl_dimensions(1600, 1200).is_ok());
+        assert!(validate_jxl_dimensions(MAX_JXL_DIMENSION, MAX_JXL_DIMENSION).is_ok());
+        assert!(validate_jxl_dimensions(0, 100).is_err());
+        assert!(validate_jxl_dimensions(100, 0).is_err());
+        assert!(validate_jxl_dimensions(MAX_JXL_DIMENSION + 1, 100).is_err());
+        assert!(validate_jxl_dimensions(100, MAX_JXL_DIMENSION + 1).is_err());
+    }
+
+    #[test]
+    fn rejects_oversized_jxl_payload() {
+        let huge = vec![0u8; MAX_JXL_INPUT_BYTES + 1];
+        assert!(decode_jxl_to_png(&huge).is_err());
+        assert!(decode_jxl_to_rgba(&huge).is_err());
+    }
 }
