@@ -480,7 +480,7 @@
       <div id="report-desc" class="hint" data-i18n="report_desc"></div>
       <button id="report-block-btn" data-i18n="report_block_btn">🚫 投稿を非表示にして投稿者をブロック</button>
       <button class="secondary" id="report-hide-btn" data-i18n="report_hide_btn">🙈 この投稿だけを非表示にする</button>
-      <button class="secondary" id="report-contact-btn" style="text-align:center; padding:8px; color:var(--accent);" data-i18n="report_contact">GitHub Issues で開発者へ連絡する</button>
+      <button class="secondary" id="report-contact-btn" style="text-align:center; padding:8px; color:var(--accent);" data-i18n="report_contact">メールで開発者へ連絡 (moli_github@runbox.com)</button>
       <button class="secondary" id="report-close-btn" data-i18n="close_btn">閉じる</button>
     </div>
   </div>
@@ -577,7 +577,7 @@
         report_desc: 'Dewil は中央サーバーを持たない分散型（P2P）アプリのため、開発者が他人の投稿を直接削除することはできません。不快な投稿やユーザーは以下の操作で自分の画面から即座に非表示・ブロックできます。',
         report_block_btn: '🚫 投稿を非表示にして投稿者をブロック',
         report_hide_btn: '🙈 この投稿だけを非表示にする',
-        report_contact: 'GitHub Issues で開発者へ連絡する',
+        report_contact: 'メールで開発者へ連絡 (moli_github@runbox.com)',
         ready_suffix: ' (準備完了)',
         route_ready: 'PrivateRoute: 準備完了',
         route_pending: 'PrivateRoute: 待機中',
@@ -659,7 +659,7 @@
         report_desc: 'Because Dewil is a decentralized P2P app with no central server, the developer cannot remotely delete another peer\'s post. You can immediately hide this post or block the author on your device below.',
         report_block_btn: '🚫 Hide Post & Block Author',
         report_hide_btn: '🙈 Hide This Post Only',
-        report_contact: 'Contact Developer (GitHub Issues)',
+        report_contact: 'Contact Developer (moli_github@runbox.com)',
         ready_suffix: ' (Ready)',
         route_ready: 'PrivateRoute: Ready',
         route_pending: 'PrivateRoute: Pending',
@@ -1490,7 +1490,7 @@
       }
     });
     document.getElementById('report-contact-btn').addEventListener('click', () => {
-      invoke('open_external_url', { url: 'https://github.com/moli-green/moli-sns/issues' }).catch(err => alert(err));
+      invoke('open_external_url', { url: 'mailto:moli_github@runbox.com?subject=Dewil%20Report' }).catch(err => alert(err));
     });
     document.getElementById('report-close-btn').addEventListener('click', () => {
       reportTarget = null;

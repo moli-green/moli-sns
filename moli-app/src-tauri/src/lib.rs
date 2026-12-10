@@ -1900,10 +1900,17 @@ fn validate_external_url(url: &str) -> Result<()> {
     if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
         bail!("URL contains forbidden whitespace or control characters");
     }
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        bail!("only http/https URLs are allowed");
+    if url.starts_with("https://") || url.starts_with("http://") {
+        return Ok(());
     }
-    Ok(())
+    if let Some(rest) = url.strip_prefix("mailto:") {
+        let addr = rest.split('?').next().unwrap_or("");
+        if !addr.is_empty() && addr.contains('@') && !addr.starts_with('@') && !addr.ends_with('@') {
+            return Ok(());
+        }
+        bail!("invalid mailto address");
+    }
+    bail!("only http/https/mailto URLs are allowed");
 }
 
 #[cfg(test)]
@@ -1992,8 +1999,12 @@ mod security_tests {
     #[test]
     fn validates_external_urls_strictly() {
         assert!(validate_external_url("https://github.com/moli-green/moli-sns/issues").is_ok());
+        assert!(validate_external_url("mailto:moli_github@runbox.com?subject=Dewil%20Report").is_ok());
         for bad in [
             "",
+            "mailto:",
+            "mailto:notanemail",
+            "mailto:@example.com",
             "javascript:alert(1)",
             "file:///etc/passwd",
             "data:text/html,<script>alert(1)</script>",
