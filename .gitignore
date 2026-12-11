@@ -20,6 +20,18 @@ moli-app/src-tauri/gen/apple/Pods/
 *.ipa
 *.mobileprovision
 
+# Android signing secrets & build outputs
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+moli-app/src-tauri/gen/android/.gradle/
+moli-app/src-tauri/gen/android/build/
+moli-app/src-tauri/gen/android/app/build/
+moli-app/src-tauri/gen/android/local.properties
+moli-app/src-tauri/gen/android/app/src/main/jniLibs/
+
 # macOS / Editor
 .DS_Store
 *.swp

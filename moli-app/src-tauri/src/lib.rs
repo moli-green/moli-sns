@@ -1305,17 +1305,39 @@ impl MoliNode {
                 .open_dht_record(img_key.clone(), None, None)
                 .await?;
             for idx in 0..meta.chunk_count {
-                let val = self
-                    .routing_context
-                    .get_dht_value(img_key.clone(), idx as u32, true)
-                    .await?
-                    .ok_or_else(|| anyhow!("missing DHT chunk {idx}"))?;
+                let mut chunk_data = None;
+                let mut last_err = None;
+                for attempt in 0..3 {
+                    match self
+                        .routing_context
+                        .get_dht_value(img_key.clone(), idx as u32, true)
+                        .await
+                    {
+                        Ok(Some(val)) => {
+                            chunk_data = Some(val.data().to_vec());
+                            break;
+                        }
+                        Ok(None) => {
+                            last_err = Some(anyhow!("missing DHT chunk {idx}"));
+                        }
+                        Err(e) => {
+                            last_err = Some(anyhow!("DHT chunk {idx} error: {e}"));
+                        }
+                    }
+                    if attempt < 2 {
+                        tokio::time::sleep(std::time::Duration::from_millis(800 * (attempt + 1))).await;
+                    }
+                }
+                let data = match chunk_data {
+                    Some(d) => d,
+                    None => return Err(last_err.unwrap_or_else(|| anyhow!("missing DHT chunk {idx}"))),
+                };
                 self.emit_progressive_step(
                     &post_id,
                     &meta.image_id,
                     &mut decoder,
                     idx,
-                    val.data().to_vec(),
+                    data,
                     "DHT",
                 )
                 .await?;
@@ -1333,25 +1355,49 @@ impl MoliNode {
                 image_id: meta.image_id.clone(),
                 chunk_index: idx,
             };
-            let resp_bytes = self
-                .routing_context
-                .app_call(Target::RouteId(route_id.clone()), serde_json::to_vec(&req)?)
-                .await?;
-            let resp: AppCallResponse = serde_json::from_slice(&resp_bytes)?;
-            match resp {
-                AppCallResponse::ImageChunk { data, .. } => {
-                    self.emit_progressive_step(
-                        &post_id,
-                        &meta.image_id,
-                        &mut decoder,
-                        idx,
-                        data,
-                        "PrivateRoute",
-                    )
-                    .await?;
+            let req_bytes = serde_json::to_vec(&req)?;
+            let mut chunk_data = None;
+            let mut last_err = None;
+            for attempt in 0..3 {
+                match self
+                    .routing_context
+                    .app_call(Target::RouteId(route_id.clone()), req_bytes.clone())
+                    .await
+                {
+                    Ok(resp_bytes) => match serde_json::from_slice::<AppCallResponse>(&resp_bytes) {
+                        Ok(AppCallResponse::ImageChunk { data, .. }) => {
+                            chunk_data = Some(data);
+                            break;
+                        }
+                        Ok(_) => {
+                            last_err = Some(anyhow!("chunk {idx} not found"));
+                            break;
+                        }
+                        Err(e) => {
+                            last_err = Some(anyhow!("chunk {idx} decode error: {e}"));
+                        }
+                    },
+                    Err(e) => {
+                        last_err = Some(anyhow!("chunk {idx} app_call error: {e}"));
+                    }
                 }
-                _ => bail!("chunk {idx} not found"),
+                if attempt < 2 {
+                    tokio::time::sleep(std::time::Duration::from_millis(800 * (attempt + 1))).await;
+                }
             }
+            let data = match chunk_data {
+                Some(d) => d,
+                None => return Err(last_err.unwrap_or_else(|| anyhow!("chunk {idx} failed"))),
+            };
+            self.emit_progressive_step(
+                &post_id,
+                &meta.image_id,
+                &mut decoder,
+                idx,
+                data,
+                "PrivateRoute",
+            )
+            .await?;
         }
         self.save_state().await;
         Ok(())
@@ -1728,6 +1774,54 @@ async fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), Str
             .map_err(|e| format!("failed to open url: {e}"))?;
         return Ok(());
     }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        let (vm, main_cls) = ANDROID_MAIN_ACTIVITY
+            .get()
+            .ok_or_else(|| "Android activity not initialized".to_string())?;
+        let opened = vm
+            .attach_current_thread(|env| -> jni::errors::Result<bool> {
+                let jurl = env.new_string(&url)?;
+                let res = env.call_static_method(
+                    main_cls,
+                    jni::jni_str!("openExternalUrl"),
+                    jni::jni_sig!("(Ljava/lang/String;)Z"),
+                    &[jni::objects::JValue::Object(&jurl)],
+                )?;
+                res.z()
+            })
+            .map_err(|e| format!("failed to open external url on Android: {e}"))?;
+        if !opened {
+            return Err("No app available to open this link".to_string());
+        }
+        return Ok(());
+    }
+}
+
+#[cfg(target_os = "android")]
+static ANDROID_MAIN_ACTIVITY: std::sync::OnceLock<(
+    jni::JavaVM,
+    jni::objects::Global<jni::objects::JClass<'static>>,
+)> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_is_moli_1green_sns_MainActivity_initVeilidAndroid(
+    mut env: jni::EnvUnowned<'_>,
+    this: jni::objects::JObject<'_>,
+    ctx: jni::objects::JObject<'_>,
+) {
+    let _ = env.with_env(|e| -> jni::errors::Result<()> {
+        if ANDROID_MAIN_ACTIVITY.get().is_none() {
+            let vm = e.get_java_vm()?;
+            let cls = e.get_object_class(&this)?;
+            let global_cls = e.new_global_ref(cls)?;
+            let _ = ANDROID_MAIN_ACTIVITY.set((vm, global_cls));
+        }
+        Ok(())
+    });
+    veilid_core::veilid_core_setup_android(env, ctx);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

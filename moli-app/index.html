@@ -276,7 +276,8 @@
       overflow-y: auto;
       cursor: default;
     }
-    .meta-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .meta-bar { display: none; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .meta-bar.open { display: flex; }
     .comments-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
     .comment-item { background: var(--surface2); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 0.86rem; }
     .comment-head { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-bottom: 2px; }
@@ -1126,7 +1127,7 @@
             <button class="secondary action-btn" data-toggle-meta="${safePostId}" title="Details" aria-label="Details">${ICONS.info}</button>
           </div>
           <div id="cmt-wrap-${safePostId}">${renderCommentsBox(p, myNodeId)}</div>
-          <div class="meta-bar" id="meta-${safePostId}" style="display:${openMeta.has(p.post_id) ? 'flex' : 'none'}">
+          <div class="meta-bar${openMeta.has(p.post_id) ? ' open' : ''}" id="meta-${safePostId}">
             <span class="badge ${p.is_complete ? 'ok' : 'warn'}">${escapeHtml(stage)}</span>
             <span class="badge">${escapeHtml(p.main_mode || '-')}</span>
             <span class="badge">Thumb ${thumbKb} KB</span>
@@ -1168,6 +1169,7 @@
         for (const p of items) {
           updatePostImageInDom(p.post_id);
         }
+        syncFavoriteButtonsInDom();
         return;
       }
 
@@ -1183,6 +1185,14 @@
         }
       }
       container.replaceChildren(frag);
+    }
+
+    function syncFavoriteButtonsInDom() {
+      document.querySelectorAll('[data-fav]').forEach(btn => {
+        const isFaved = favoritesMap.has(btn.dataset.fav);
+        btn.classList.toggle('faved', isFaved);
+        btn.innerHTML = isFaved ? ICONS.starFilled : ICONS.star;
+      });
     }
 
     async function bootstrap() {
@@ -1253,7 +1263,9 @@
         } else if (msg.type === 'favorites_updated') {
           favoritesMap.clear();
           msg.favorites.forEach(p => favoritesMap.set(p.manifest_key, p));
-          if (!isTypingComment()) renderTimeline();
+          document.getElementById('fav-count').textContent = favoritesMap.size;
+          syncFavoriteButtonsInDom();
+          if (activeTab === 'favs' && !isTypingComment()) renderTimeline();
         }
       });
 
@@ -1490,7 +1502,8 @@
       }
     });
     document.getElementById('report-contact-btn').addEventListener('click', () => {
-      invoke('open_external_url', { url: 'mailto:moli_github@runbox.com?subject=Dewil%20Report' }).catch(err => alert(err));
+      const mailUrl = 'mailto:moli_github@runbox.com?subject=Dewil%20Report';
+      invoke('open_external_url', { url: mailUrl }).catch(err => alert(err));
     });
     document.getElementById('report-close-btn').addEventListener('click', () => {
       reportTarget = null;
@@ -1523,7 +1536,7 @@
         if (openMeta.has(pid)) openMeta.delete(pid);
         else openMeta.add(pid);
         const el = document.getElementById('meta-' + pid);
-        if (el) el.style.display = openMeta.has(pid) ? 'flex' : 'none';
+        if (el) el.classList.toggle('open', openMeta.has(pid));
       } else if (btn.dataset.fav) {
         await invoke('toggle_favorite', { key: btn.dataset.fav });
       } else if (btn.dataset.sendCmt) {

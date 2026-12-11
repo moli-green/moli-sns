@@ -49,8 +49,9 @@ VLD0:TRQJVWZoSVzeRuErGaUK7Not9RmvAvVtIffqpbCs_AY:OHMU3JwrfKu0sV4FgaBNq9djdoRkJ3F
 
 ## Documentation
 
-- **User Manual**: https://sns.moli-green.xyz/help.html
-- **Privacy Policy**: https://sns.moli-green.xyz/privacy.html
+- **User Manual**: https://moli-green.github.io/moli-sns/help.html
+- **Privacy Policy**: https://moli-green.github.io/moli-sns/privacy.html
+- **iOS TestFlight Beta**: https://testflight.apple.com/join/n5u3Rkqy
 
 *(Platform status: Native macOS and iOS apps in `moli-app/` are the primary supported targets. The browser `moli-wasm/` edition is experimental due to browser `wss://` relay constraints.)*
 

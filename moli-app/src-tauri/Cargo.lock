@@ -3197,6 +3197,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "jni 0.22.4",
  "moli-core",
  "objc2-foundation",
  "objc2-ui-kit",

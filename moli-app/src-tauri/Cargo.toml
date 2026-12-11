@@ -29,3 +29,17 @@ veilid-core = { version = "0.5.8", features = ["default-tokio"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-foundation = { version = "0.3.2", features = ["NSString", "NSURL", "NSDictionary"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+
+[profile.dev.package.jxl-oxide]
+opt-level = 3
+[profile.dev.package.jxl-render]
+opt-level = 3
+[profile.dev.package.jxl-vardct]
+opt-level = 3
+[profile.dev.package.jxl-modular]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
