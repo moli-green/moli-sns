@@ -213,6 +213,7 @@ impl MoliNode {
             following: st.following.clone(),
             blocked_users: Vec::new(),
             hidden_posts: Vec::new(),
+            my_timeline_posts: Vec::new(),
         }
     }
 
@@ -723,6 +724,7 @@ impl MoliNode {
             post_id,
             manifest_key: post_key_str.clone(),
             author_name,
+            reposted_by: None,
             author_bio,
             author_avatar_png_b64,
             author_timeline_key,
@@ -1084,6 +1086,7 @@ impl MoliNode {
             post_id: manifest.post_id.clone(),
             manifest_key: key_trimmed.clone(),
             author_name: manifest.author_name.clone(),
+            reposted_by: None,
             author_bio: manifest.author_bio.clone(),
             author_avatar_png_b64: decode_avatar_jxl_b64(
                 manifest.author_avatar_jxl_b64.as_deref(),

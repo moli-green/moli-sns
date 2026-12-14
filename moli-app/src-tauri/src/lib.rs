@@ -1,3 +1,9 @@
+mod commands;
+mod security;
+
+use commands::*;
+use security::*;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -15,9 +21,9 @@ use moli_core::protocol::{
 use moli_core::state::{
     AccountState, BlockedUser, FollowedUser, MAX_FAVORITES, MAX_TIMELINE_POSTS, NodeEvent, NodeStatus,
     OwnedReactionRecord, REHYDRATE_FAVORITE_LIMIT, REHYDRATE_INTERVAL_SECS, REHYDRATE_OWNED_LIMIT,
-    UiPost, export_account_backup, import_account_backup,
+    UiPost, resolve_reposted_by,
 };
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, Manager};
 use tokio::sync::{RwLock, broadcast};
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -45,7 +51,6 @@ pub struct MoliNode {
     event_tx: broadcast::Sender<NodeEvent>,
 }
 
-struct NodeState(Arc<tokio::sync::RwLock<Option<Arc<MoliNode>>>>);
 
 impl MoliNode {
     pub async fn start(default_name: String, data_dir: PathBuf) -> Result<Arc<Self>> {
@@ -69,7 +74,17 @@ impl MoliNode {
         config.network.protocol.udp.listen_address = ":0".to_string();
         config.network.protocol.tcp.listen_address = ":0".to_string();
         config.network.protocol.ws.listen = false;
-        config.protected_store.always_use_insecure_storage = false;
+        // Mobile (iOS/Android) uses OS-managed sandboxed Keychain/Keystore silently.
+        // Unsigned desktop builds (especially macOS) trigger repeated Keychain password
+        // prompts on every launch, so desktop uses 0700-protected local storage instead.
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            config.protected_store.always_use_insecure_storage = false;
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            config.protected_store.always_use_insecure_storage = true;
+        }
         config.protected_store.allow_insecure_fallback = true;
 
         let (event_tx, _) = broadcast::channel(256);
@@ -91,6 +106,7 @@ impl MoliNode {
             .take(MAX_TIMELINE_POSTS)
             .cloned()
             .collect();
+        prune_orphaned_images(&images_dir, &cached_posts, &persisted.favorites);
 
         let node = Arc::new(Self {
             api,
@@ -159,10 +175,10 @@ impl MoliNode {
             .cloned()
             .collect();
 
-        if let Ok(json) = serde_json::to_string_pretty(&account) {
-            if let Err(e) = write_private_file(&self.state_path, json.as_bytes()).await {
-                warn!("failed to save state: {e}");
-            }
+        if let Ok(json) = serde_json::to_string_pretty(&account)
+            && let Err(e) = write_private_file(&self.state_path, json.as_bytes()).await
+        {
+            warn!("failed to save state: {e}");
         }
     }
 
@@ -180,6 +196,7 @@ impl MoliNode {
             following: st.account.following.clone(),
             blocked_users: st.account.blocked_users.clone(),
             hidden_posts: st.account.hidden_posts.clone(),
+            my_timeline_posts: st.account.timeline_posts.clone(),
         }
     }
 
@@ -350,15 +367,14 @@ impl MoliNode {
     ) -> Result<PostReactions> {
         let owned = {
             let st = self.state.read().await;
-            if let Some(ref tl_key) = sender_timeline_key {
-                if st
+            if let Some(ref tl_key) = sender_timeline_key
+                && st
                     .account
                     .blocked_users
                     .iter()
                     .any(|b| b.timeline_key == tl_key.trim())
-                {
-                    bail!("sender is blocked");
-                }
+            {
+                bail!("sender is blocked");
             }
             st.account
                 .owned_reactions
@@ -671,6 +687,7 @@ impl MoliNode {
             post_id,
             manifest_key: post_key_str,
             author_name,
+            reposted_by: None,
             author_bio,
             author_avatar_png_b64,
             author_timeline_key,
@@ -890,7 +907,19 @@ impl MoliNode {
     }
 
     pub async fn refresh_home_timeline(self: &Arc<Self>) -> Result<()> {
-        let following = self.state.read().await.account.following.clone();
+        let (own_post_keys, following) = {
+            let st = self.state.read().await;
+            (st.account.timeline_posts.clone(), st.account.following.clone())
+        };
+        let existing_keys: std::collections::HashSet<String> = {
+            let posts = self.posts.read().await;
+            posts.iter().map(|p| p.manifest_key.clone()).collect()
+        };
+        for pk in own_post_keys.into_iter().take(15) {
+            if !existing_keys.contains(&pk) {
+                let _ = self.fetch_post_by_key(&pk).await;
+            }
+        }
         for user in following {
             if let Ok(rk) = RecordKey::from_str(&user.timeline_key)
                 && self.routing_context.open_dht_record(rk.clone(), None, None).await.is_ok()
@@ -898,7 +927,12 @@ impl MoliNode {
                 && let Ok(tl) = serde_json::from_slice::<UserTimeline>(val.data())
             {
                 for pk in tl.post_keys.into_iter().take(10) {
-                    let _ = self.fetch_post_by_key(&pk).await;
+                    let _ = self
+                        .fetch_post_by_key_with_reposter(
+                            &pk,
+                            Some((&user.timeline_key, &user.author_name)),
+                        )
+                        .await;
                 }
             }
         }
@@ -1156,20 +1190,18 @@ impl MoliNode {
         Ok(updated)
     }
 
-    pub async fn export_backup(&self) -> Result<String> {
-        export_account_backup(&self.state.read().await.account)
-    }
-
-    pub async fn import_backup(&self, json_str: &str) -> Result<NodeStatus> {
-        let imported = import_account_backup(json_str)?;
+    pub async fn toggle_repost(&self, manifest_key_str: &str) -> Result<NodeStatus> {
+        let key_trimmed = manifest_key_str.trim().to_string();
+        if key_trimmed.is_empty() {
+            bail!("manifest key is empty");
+        }
         let ready = {
             let mut st = self.state.write().await;
-            st.account = imported;
+            st.account.toggle_timeline_post(&key_trimmed);
             st.public_internet_ready
         };
         if ready {
             let _ = self.sync_timeline_dht().await;
-            self.rehydrate_active_records().await;
         }
         self.save_state().await;
         let status = self.status().await;
@@ -1178,6 +1210,14 @@ impl MoliNode {
     }
 
     pub async fn fetch_post_by_key(self: &Arc<Self>, key_str: &str) -> Result<UiPost> {
+        self.fetch_post_by_key_with_reposter(key_str, None).await
+    }
+
+    pub async fn fetch_post_by_key_with_reposter(
+        self: &Arc<Self>,
+        key_str: &str,
+        reposter: Option<(&str, &str)>,
+    ) -> Result<UiPost> {
         let key_trimmed = key_str.trim().to_string();
         let record_key = RecordKey::from_str(&key_trimmed)
             .map_err(|e| anyhow!("invalid RecordKey '{key_trimmed}': {e}"))?;
@@ -1193,6 +1233,19 @@ impl MoliNode {
             .await?
             .ok_or_else(|| anyhow!("post manifest subkey 0 is empty"))?;
         let manifest: PostManifest = serde_json::from_slice(manifest_val.data())?;
+
+        if self
+            .state
+            .read()
+            .await
+            .account
+            .is_author_blocked(manifest.author_timeline_key.as_deref())
+        {
+            bail!("post author is blocked");
+        }
+
+        let reposted_by =
+            resolve_reposted_by(manifest.author_timeline_key.as_deref(), reposter);
 
         let thumb_val = self
             .routing_context
@@ -1228,6 +1281,7 @@ impl MoliNode {
             post_id: manifest.post_id.clone(),
             manifest_key: key_trimmed.clone(),
             author_name: manifest.author_name.clone(),
+            reposted_by,
             author_bio: manifest.author_bio.clone(),
             author_avatar_png_b64: decode_avatar_jxl_b64(
                 manifest.author_avatar_jxl_b64.as_deref(),
@@ -1531,276 +1585,8 @@ fn load_persisted(path: &PathBuf, default_name: &str) -> AccountState {
     st
 }
 
-async fn get_node(state: &State<'_, NodeState>) -> Result<Arc<MoliNode>, String> {
-    state
-        .0
-        .read()
-        .await
-        .clone()
-        .ok_or_else(|| "Veilid node is still starting...".to_string())
-}
-
-#[tauri::command]
-async fn get_status(state: State<'_, NodeState>) -> Result<NodeStatus, String> {
-    let node = get_node(&state).await?;
-    Ok(node.status().await)
-}
-
-#[tauri::command]
-async fn list_posts(state: State<'_, NodeState>) -> Result<Vec<UiPost>, String> {
-    let node = get_node(&state).await?;
-    Ok(node.list_posts().await)
-}
-
-#[tauri::command]
-async fn list_favorites(state: State<'_, NodeState>) -> Result<Vec<UiPost>, String> {
-    let node = get_node(&state).await?;
-    Ok(node.list_favorites().await)
-}
-
-#[tauri::command]
-async fn read_image_b64(state: State<'_, NodeState>, filename: String) -> Result<String, String> {
-    let node = get_node(&state).await?;
-    node.read_image_b64(&filename)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn update_profile(
-    state: State<'_, NodeState>,
-    author_name: String,
-    bio: String,
-    avatar_jxl: Option<Vec<u8>>,
-    clear_avatar: bool,
-) -> Result<NodeStatus, String> {
-    let node = get_node(&state).await?;
-    node.update_profile(author_name, bio, avatar_jxl, clear_avatar)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn publish_post(
-    state: State<'_, NodeState>,
-    text: String,
-    thumb_jxl: Vec<u8>,
-    thumb_w: u32,
-    thumb_h: u32,
-    thumb_mode: String,
-    main_jxl: Vec<u8>,
-    main_w: u32,
-    main_h: u32,
-    main_mode: String,
-    store_in_dht: bool,
-) -> Result<UiPost, String> {
-    let node = get_node(&state).await?;
-    node.publish_post(
-        text,
-        thumb_jxl,
-        thumb_w,
-        thumb_h,
-        thumb_mode,
-        main_jxl,
-        main_w,
-        main_h,
-        main_mode,
-        store_in_dht,
-    )
-    .await
-    .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn fetch_post_by_key(state: State<'_, NodeState>, key: String) -> Result<UiPost, String> {
-    let node = get_node(&state).await?;
-    node.fetch_post_by_key(&key)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn follow_user(state: State<'_, NodeState>, key: String) -> Result<FollowedUser, String> {
-    let node = get_node(&state).await?;
-    node.follow_user(&key).await.map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn unfollow_user(state: State<'_, NodeState>, key: String) -> Result<NodeStatus, String> {
-    let node = get_node(&state).await?;
-    node.unfollow_user(&key)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn block_user(
-    state: State<'_, NodeState>,
-    timeline_key: String,
-    author_name: String,
-) -> Result<NodeStatus, String> {
-    let node = get_node(&state).await?;
-    node.block_user(&timeline_key, &author_name)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn unblock_user(
-    state: State<'_, NodeState>,
-    timeline_key: String,
-) -> Result<NodeStatus, String> {
-    let node = get_node(&state).await?;
-    node.unblock_user(&timeline_key)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn hide_post(state: State<'_, NodeState>, manifest_key: String) -> Result<NodeStatus, String> {
-    let node = get_node(&state).await?;
-    node.hide_post(&manifest_key)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn refresh_home(state: State<'_, NodeState>) -> Result<(), String> {
-    let node = get_node(&state).await?;
-    node.refresh_home_timeline()
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn send_reaction(
-    state: State<'_, NodeState>,
-    manifest_key: String,
-    kind: String,
-    text: Option<String>,
-) -> Result<PostReactions, String> {
-    let node = get_node(&state).await?;
-    let rk = match kind.as_str() {
-        "like" => ReactionKind::ToggleLike,
-        "comment" => ReactionKind::Comment {
-            text: text.unwrap_or_default(),
-        },
-        _ => return Err("unknown reaction kind".to_string()),
-    };
-    node.send_reaction(&manifest_key, rk)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn toggle_favorite(state: State<'_, NodeState>, key: String) -> Result<Vec<UiPost>, String> {
-    let node = get_node(&state).await?;
-    node.toggle_favorite(&key)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn export_backup(state: State<'_, NodeState>) -> Result<String, String> {
-    let node = get_node(&state).await?;
-    node.export_backup().await.map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn on_app_resume(state: State<'_, NodeState>) -> Result<(), String> {
-    let node = get_node(&state).await?;
-    if node.state.read().await.public_internet_ready {
-        let _ = node.ensure_private_route().await;
-        node.flush_pending_reactions().await;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn import_backup(state: State<'_, NodeState>, json: String) -> Result<NodeStatus, String> {
-    let node = get_node(&state).await?;
-    node.import_backup(&json)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-async fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    validate_external_url(&url).map_err(|e| format!("{e:#}"))?;
-    #[cfg(target_os = "macos")]
-    {
-        let _ = app;
-        std::process::Command::new("open")
-            .arg(&url)
-            .spawn()
-            .map_err(|e| format!("failed to open url: {e}"))?;
-        return Ok(());
-    }
-    #[cfg(target_os = "ios")]
-    {
-        app.run_on_main_thread(move || {
-            use objc2_foundation::{MainThreadMarker, NSDictionary, NSString, NSURL};
-            use objc2_ui_kit::UIApplication;
-            if let Some(mtm) = MainThreadMarker::new() {
-                let ns_str = NSString::from_str(&url);
-                if let Some(ns_url) = NSURL::URLWithString(&ns_str) {
-                    let ui_app = UIApplication::sharedApplication(mtm);
-                    let opts = NSDictionary::new();
-                    unsafe {
-                        ui_app.openURL_options_completionHandler(&ns_url, &opts, None);
-                    }
-                }
-            }
-        })
-        .map_err(|e| format!("failed to dispatch url open: {e}"))?;
-        return Ok(());
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = app;
-        std::process::Command::new("xdg-open")
-            .arg(&url)
-            .spawn()
-            .map_err(|e| format!("failed to open url: {e}"))?;
-        return Ok(());
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = app;
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
-            .spawn()
-            .map_err(|e| format!("failed to open url: {e}"))?;
-        return Ok(());
-    }
-    #[cfg(target_os = "android")]
-    {
-        let _ = app;
-        let (vm, main_cls) = ANDROID_MAIN_ACTIVITY
-            .get()
-            .ok_or_else(|| "Android activity not initialized".to_string())?;
-        let opened = vm
-            .attach_current_thread(|env| -> jni::errors::Result<bool> {
-                let jurl = env.new_string(&url)?;
-                let res = env.call_static_method(
-                    main_cls,
-                    jni::jni_str!("openExternalUrl"),
-                    jni::jni_sig!("(Ljava/lang/String;)Z"),
-                    &[jni::objects::JValue::Object(&jurl)],
-                )?;
-                res.z()
-            })
-            .map_err(|e| format!("failed to open external url on Android: {e}"))?;
-        if !opened {
-            return Err("No app available to open this link".to_string());
-        }
-        return Ok(());
-    }
-}
-
 #[cfg(target_os = "android")]
-static ANDROID_MAIN_ACTIVITY: std::sync::OnceLock<(
+pub(crate) static ANDROID_MAIN_ACTIVITY: std::sync::OnceLock<(
     jni::JavaVM,
     jni::objects::Global<jni::objects::JClass<'static>>,
 )> = std::sync::OnceLock::new();
@@ -1822,6 +1608,21 @@ pub extern "system" fn Java_is_moli_1green_sns_MainActivity_initVeilidAndroid(
         Ok(())
     });
     veilid_core::veilid_core_setup_android(env, ctx);
+}
+
+fn default_platform_username() -> &'static str {
+    #[cfg(target_os = "ios")]
+    {
+        "iOS User"
+    }
+    #[cfg(target_os = "android")]
+    {
+        "Android User"
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        "Desktop User"
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1847,8 +1648,8 @@ pub fn run() {
                         .app_data_dir()
                         .unwrap_or_else(|_| PathBuf::from("./moli-data"))
                 });
-            let default_name =
-                std::env::var("MOLI_NAME").unwrap_or_else(|_| "DesktopUser".to_string());
+            let default_name = std::env::var("MOLI_NAME")
+                .unwrap_or_else(|_| default_platform_username().to_string());
 
             tauri::async_runtime::spawn(async move {
                 match MoliNode::start(default_name, data_dir).await {
@@ -1884,8 +1685,7 @@ pub fn run() {
             refresh_home,
             send_reaction,
             toggle_favorite,
-            export_backup,
-            import_backup,
+            toggle_repost,
             on_app_resume,
             open_external_url,
         ])
@@ -1893,234 +1693,49 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-fn set_private_dir_perms(path: &std::path::Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-    }
-}
-
-fn set_private_file_perms(path: &std::path::Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if path.exists() {
-            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-    }
-}
-
-async fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-    let tmp_path = path.with_extension("json.tmp");
-    tokio::fs::write(&tmp_path, bytes).await?;
-    set_private_file_perms(&tmp_path);
-    tokio::fs::rename(&tmp_path, path).await?;
-    set_private_file_perms(path);
-    Ok(())
-}
-
-fn validate_image_filename(filename: &str) -> Result<()> {
-    if filename.is_empty() || filename.len() > 128 {
-        bail!("invalid filename length");
-    }
-    if filename.starts_with('.') || filename.contains("..") {
-        bail!("invalid filename");
-    }
-    if !filename.ends_with(".png") {
-        bail!("only .png files are allowed");
-    }
-    if !filename
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
-    {
-        bail!("invalid filename characters");
-    }
-    let mut comps = std::path::Path::new(filename).components();
-    match (comps.next(), comps.next()) {
-        (Some(std::path::Component::Normal(_)), None) => Ok(()),
-        _ => bail!("invalid filename path components"),
-    }
-}
-
-fn sanitize_image_filename(filename: &str) -> String {
-    let mut safe: String = filename
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>()
-        .replace("..", "_");
-    while safe.starts_with('.') {
-        safe.remove(0);
-    }
-    if !safe.ends_with(".png") {
-        safe.push_str(".png");
-    }
-    if safe.len() > 120 || validate_image_filename(&safe).is_err() {
-        format!("img_{}.png", Uuid::new_v4())
-    } else {
-        safe
-    }
-}
-
-fn resolve_safe_image_path(images_dir: &std::path::Path, filename: &str) -> Result<PathBuf> {
-    validate_image_filename(filename)?;
-    let canon_dir = std::fs::canonicalize(images_dir).context("failed to canonicalize images_dir")?;
-    let candidate = canon_dir.join(filename);
-    let canon_target = std::fs::canonicalize(&candidate).context("image file not found")?;
-    if !canon_target.starts_with(&canon_dir) {
-        bail!("path traversal detected");
-    }
-    Ok(canon_target)
-}
-
-fn validate_external_url(url: &str) -> Result<()> {
-    if url.is_empty() || url.len() > 2048 {
-        bail!("invalid URL length");
-    }
-    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        bail!("URL contains forbidden whitespace or control characters");
-    }
-    if url.starts_with("https://") || url.starts_with("http://") {
-        return Ok(());
-    }
-    if let Some(rest) = url.strip_prefix("mailto:") {
-        let addr = rest.split('?').next().unwrap_or("");
-        if !addr.is_empty() && addr.contains('@') && !addr.starts_with('@') && !addr.ends_with('@') {
-            return Ok(());
-        }
-        bail!("invalid mailto address");
-    }
-    bail!("only http/https/mailto URLs are allowed");
-}
-
 #[cfg(test)]
-mod security_tests {
+mod tests {
     use super::*;
 
     #[test]
-    fn rejects_path_traversal_filenames() {
-        for bad in [
-            "",
-            ".",
-            "..",
-            ".hidden.png",
-            "../moli_state.json",
-            "../secret.png",
-            "sub/dir.png",
-            "sub\\dir.png",
-            "/etc/passwd",
-            "/tmp/test.png",
-            "foo..bar.png",
-            "moli_state.json",
-            "image.png\0.txt",
-            "image%2f.png",
-        ] {
-            assert!(
-                validate_image_filename(bad).is_err(),
-                "expected invalid filename to be rejected: {bad:?}"
-            );
-        }
-        assert!(validate_image_filename("thumb_abc123-456.png").is_ok());
+    fn default_platform_username_is_appropriate() {
+        let name = default_platform_username();
+        #[cfg(target_os = "ios")]
+        assert_eq!(name, "iOS User");
+        #[cfg(target_os = "android")]
+        assert_eq!(name, "Android User");
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        assert_eq!(name, "Desktop User");
     }
 
     #[test]
-    fn sanitize_always_produces_valid_png_name() {
-        for raw in ["../../etc/passwd", ".env", "", "thumb_abc123.png", "a/b\\c"] {
-            let clean = sanitize_image_filename(raw);
-            assert!(
-                validate_image_filename(&clean).is_ok(),
-                "sanitized name {clean:?} from {raw:?} must be valid"
-            );
-        }
-    }
+    fn load_persisted_initializes_and_preserves_account_state() {
+        let dir = std::env::temp_dir().join(format!("dewil-state-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("moli_state.json");
 
-    #[test]
-    fn blocks_symlink_escape_outside_images_dir() {
-        let base = std::env::temp_dir().join(format!("moli_sec_test_{}", Uuid::new_v4()));
-        let images_dir = base.join("images");
-        std::fs::create_dir_all(&images_dir).unwrap();
-        let outside_file = base.join("secret.png");
-        std::fs::write(&outside_file, b"secret").unwrap();
-        let good_file = images_dir.join("ok_1.png");
-        std::fs::write(&good_file, b"ok").unwrap();
+        // Fresh load uses default_name and creates a user_id
+        let fresh = load_persisted(&path, "Desktop User");
+        assert_eq!(fresh.author_name, "Desktop User");
+        assert!(!fresh.user_id.is_empty());
 
-        assert!(resolve_safe_image_path(&images_dir, "ok_1.png").is_ok());
+        // Legacy state file without newer fields loads cleanly and keeps existing author_name
+        let legacy = r#"{
+            "user_id": "u-123",
+            "author_name": "ExistingArtist",
+            "timeline_key": "VLD0:my_tl",
+            "timeline_owner": null,
+            "timeline_posts": ["VLD0:post_a"]
+        }"#;
+        std::fs::write(&path, legacy).unwrap();
+        let loaded = load_persisted(&path, "Desktop User");
+        assert_eq!(loaded.user_id, "u-123");
+        assert_eq!(loaded.author_name, "ExistingArtist");
+        assert_eq!(loaded.timeline_posts, vec!["VLD0:post_a"]);
+        assert!(loaded.blocked_users.is_empty());
+        assert!(loaded.favorites.is_empty());
 
-        #[cfg(unix)]
-        {
-            let link_path = images_dir.join("escape.png");
-            std::os::unix::fs::symlink(&outside_file, &link_path).unwrap();
-            assert!(resolve_safe_image_path(&images_dir, "escape.png").is_err());
-        }
-
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[tokio::test]
-    async fn private_state_file_uses_0600_permissions() {
-        let base = std::env::temp_dir().join(format!("moli_perm_test_{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&base).unwrap();
-        set_private_dir_perms(&base);
-        let state_file = base.join("moli_state.json");
-        write_private_file(&state_file, b"{}").await.unwrap();
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let file_mode = std::fs::metadata(&state_file).unwrap().permissions().mode() & 0o777;
-            let dir_mode = std::fs::metadata(&base).unwrap().permissions().mode() & 0o777;
-            assert_eq!(file_mode, 0o600);
-            assert_eq!(dir_mode, 0o700);
-        }
-
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn validates_external_urls_strictly() {
-        assert!(validate_external_url("https://github.com/moli-green/moli-sns/issues").is_ok());
-        assert!(validate_external_url("mailto:moli_github@runbox.com?subject=Dewil%20Report").is_ok());
-        for bad in [
-            "",
-            "mailto:",
-            "mailto:notanemail",
-            "mailto:@example.com",
-            "javascript:alert(1)",
-            "file:///etc/passwd",
-            "data:text/html,<script>alert(1)</script>",
-            "https://example.com/\nfoo",
-            "https://example.com/ with space",
-        ] {
-            assert!(
-                validate_external_url(bad).is_err(),
-                "expected URL to be rejected: {bad:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn tauri_conf_enforces_non_null_csp() {
-        let conf: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        let csp = conf["app"]["security"]["csp"]
-            .as_str()
-            .expect("app.security.csp must be a non-null string");
-        assert!(csp.contains("default-src 'self'"));
-        assert!(csp.contains("object-src 'none'"));
-        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
+

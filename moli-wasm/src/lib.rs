@@ -107,6 +107,7 @@ fn build_status(n: &WasmNode) -> NodeStatus {
         following: n.account.following.clone(),
         blocked_users: n.account.blocked_users.clone(),
         hidden_posts: n.account.hidden_posts.clone(),
+        my_timeline_posts: n.account.timeline_posts.clone(),
     }
 }
 
@@ -665,6 +666,7 @@ pub async fn publish_post(
         post_id,
         manifest_key: post_key_str,
         author_name,
+        reposted_by: None,
         author_bio,
         author_avatar_png_b64,
         author_timeline_key: author_tl_key,
@@ -745,6 +747,7 @@ async fn fetch_post_inner(node: Rc<RefCell<WasmNode>>, key_str: &str) -> Result<
         post_id: manifest.post_id.clone(),
         manifest_key: key_trimmed,
         author_name: manifest.author_name.clone(),
+        reposted_by: None,
         author_bio: manifest.author_bio.clone(),
         author_avatar_png_b64: decode_avatar_jxl_b64(manifest.author_avatar_jxl_b64.as_deref()),
         author_timeline_key: manifest.author_timeline_key.clone(),

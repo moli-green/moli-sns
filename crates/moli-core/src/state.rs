@@ -113,6 +113,46 @@ impl AccountState {
             self.author_name = default_name.to_string();
         }
     }
+
+    /// Toggles a post manifest key in `timeline_posts` (used for reposting / unreposting).
+    /// Returns `true` if added, `false` if removed.
+    pub fn toggle_timeline_post(&mut self, manifest_key: &str) -> bool {
+        if let Some(pos) = self.timeline_posts.iter().position(|k| k == manifest_key) {
+            self.timeline_posts.remove(pos);
+            false
+        } else {
+            self.timeline_posts.insert(0, manifest_key.to_string());
+            if self.timeline_posts.len() > MAX_TIMELINE_POSTS {
+                self.timeline_posts.truncate(MAX_TIMELINE_POSTS);
+            }
+            true
+        }
+    }
+
+    /// Returns `true` if the given post author's timeline key is in `blocked_users`.
+    pub fn is_author_blocked(&self, author_timeline_key: Option<&str>) -> bool {
+        let Some(author_tl) = author_timeline_key else {
+            return false;
+        };
+        self.blocked_users
+            .iter()
+            .any(|b| b.timeline_key == author_tl)
+    }
+}
+
+/// Computes the `reposted_by` display label for a post fetched via another user's timeline.
+/// Returns `None` if the post's author matches the reposter or if the reposter name is empty.
+pub fn resolve_reposted_by(
+    author_timeline_key: Option<&str>,
+    reposter: Option<(&str, &str)>,
+) -> Option<String> {
+    reposter.and_then(|(rep_tl, rep_name)| {
+        if author_timeline_key != Some(rep_tl) && !rep_name.is_empty() {
+            Some(rep_name.to_string())
+        } else {
+            None
+        }
+    })
 }
 
 /// Compact backup payload containing identity keys, profile, following, and owned records
@@ -184,6 +224,8 @@ pub struct NodeStatus {
     pub blocked_users: Vec<BlockedUser>,
     #[serde(default)]
     pub hidden_posts: Vec<String>,
+    #[serde(default)]
+    pub my_timeline_posts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +233,8 @@ pub struct UiPost {
     pub post_id: String,
     pub manifest_key: String,
     pub author_name: String,
+    #[serde(default)]
+    pub reposted_by: Option<String>,
     #[serde(default)]
     pub author_bio: String,
     #[serde(default)]
@@ -250,4 +294,124 @@ pub enum NodeEvent {
     Log {
         message: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_legacy_ui_post_without_reposted_by() {
+        let legacy_json = r#"{
+            "post_id": "p1",
+            "manifest_key": "VLD0:abc",
+            "author_name": "Alice",
+            "text": "hello",
+            "created_at": 1700000000,
+            "thumb_bytes": 123,
+            "main_bytes": null,
+            "main_chunk_count": 0,
+            "main_received_chunks": 0,
+            "main_mode": null,
+            "transport": "dht",
+            "is_complete": true
+        }"#;
+        let post: UiPost = serde_json::from_str(legacy_json).expect("legacy UiPost should parse");
+        assert_eq!(post.post_id, "p1");
+        assert_eq!(post.reposted_by, None);
+        assert!(post.reactions.likes.is_empty());
+    }
+
+    #[test]
+    fn deserializes_legacy_node_status_without_new_fields() {
+        let legacy_json = r#"{
+            "author_name": "Alice",
+            "bio": "",
+            "attachment_state": "AttachedGood",
+            "public_internet_ready": true,
+            "route_ready": true,
+            "timeline_key": "VLD0:tl1",
+            "node_id": null,
+            "following": []
+        }"#;
+        let st: NodeStatus =
+            serde_json::from_str(legacy_json).expect("legacy NodeStatus should parse");
+        assert!(st.my_timeline_posts.is_empty());
+        assert!(st.blocked_users.is_empty());
+        assert!(st.hidden_posts.is_empty());
+    }
+
+    #[test]
+    fn toggle_timeline_post_adds_removes_and_caps() {
+        let mut acc = AccountState::default();
+        assert!(acc.toggle_timeline_post("VLD0:post1"));
+        assert_eq!(acc.timeline_posts, vec!["VLD0:post1"]);
+
+        assert!(acc.toggle_timeline_post("VLD0:post2"));
+        assert_eq!(acc.timeline_posts, vec!["VLD0:post2", "VLD0:post1"]);
+
+        // Toggling existing key removes it
+        assert!(!acc.toggle_timeline_post("VLD0:post1"));
+        assert_eq!(acc.timeline_posts, vec!["VLD0:post2"]);
+
+        // Enforce MAX_TIMELINE_POSTS cap
+        for i in 0..(MAX_TIMELINE_POSTS + 10) {
+            acc.toggle_timeline_post(&format!("VLD0:k{i}"));
+        }
+        assert_eq!(acc.timeline_posts.len(), MAX_TIMELINE_POSTS);
+    }
+
+    #[test]
+    fn blocked_author_check_blocks_direct_and_reposted_posts() {
+        let mut acc = AccountState::default();
+        acc.blocked_users.push(BlockedUser {
+            timeline_key: "VLD0:bad_author".to_string(),
+            author_name: "Bad".to_string(),
+            blocked_at: 100,
+        });
+
+        assert!(acc.is_author_blocked(Some("VLD0:bad_author")));
+        assert!(!acc.is_author_blocked(Some("VLD0:good_author")));
+        assert!(!acc.is_author_blocked(None));
+    }
+
+    #[test]
+    fn resolve_reposted_by_handles_repost_and_self_post() {
+        // Alice (tl_a) reposts Bob's (tl_b) post -> Some("Alice")
+        assert_eq!(
+            resolve_reposted_by(Some("VLD0:tl_b"), Some(("VLD0:tl_a", "Alice"))),
+            Some("Alice".to_string())
+        );
+        // Bob's own post on Bob's timeline -> None
+        assert_eq!(
+            resolve_reposted_by(Some("VLD0:tl_b"), Some(("VLD0:tl_b", "Bob"))),
+            None
+        );
+        // Empty reposter name -> None
+        assert_eq!(
+            resolve_reposted_by(Some("VLD0:tl_b"), Some(("VLD0:tl_a", ""))),
+            None
+        );
+        // No reposter context -> None
+        assert_eq!(resolve_reposted_by(Some("VLD0:tl_b"), None), None);
+    }
+
+    #[test]
+    fn pending_reaction_toggle_like_cancels_out_and_prunes_expired() {
+        let mut acc = AccountState::default();
+        acc.queue_pending_reaction("VLD0:p1".into(), ReactionKind::ToggleLike, 1000);
+        assert_eq!(acc.pending_reactions.len(), 1);
+        // Second ToggleLike on same post cancels the first
+        acc.queue_pending_reaction("VLD0:p1".into(), ReactionKind::ToggleLike, 1005);
+        assert!(acc.pending_reactions.is_empty());
+
+        // Expired entry gets pruned
+        acc.queue_pending_reaction(
+            "VLD0:old".into(),
+            ReactionKind::Comment { text: "hi".into() },
+            1000,
+        );
+        acc.prune_pending_reactions(1000 + PENDING_REACTION_TTL_SECS + 1);
+        assert!(acc.pending_reactions.is_empty());
+    }
 }
