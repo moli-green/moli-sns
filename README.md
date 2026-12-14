@@ -51,9 +51,13 @@ VLD0:TRQJVWZoSVzeRuErGaUK7Not9RmvAvVtIffqpbCs_AY:OHMU3JwrfKu0sV4FgaBNq9djdoRkJ3F
 
 - **User Manual**: https://moli-green.github.io/moli-sns/help.html
 - **Privacy Policy**: https://moli-green.github.io/moli-sns/privacy.html
+- **Child Safety Standards**: https://moli-green.github.io/moli-sns/child-safety.html
 - **iOS TestFlight Beta**: https://testflight.apple.com/join/n5u3Rkqy
+- **Android Closed Testing (Google Play)**:
+  1. Join the Google Group: https://groups.google.com/g/dewil-testers
+  2. Opt in & install via Google Play: https://play.google.com/apps/testing/is.moli_green.sns
 
-*(Platform status: Native macOS and iOS apps in `moli-app/` are the primary supported targets. The browser `moli-wasm/` edition is experimental due to browser `wss://` relay constraints.)*
+*(Platform status: Native Desktop (macOS / Windows / Linux), iOS, and Android apps in `moli-app/` are the primary supported targets. The browser `moli-wasm/` edition is experimental due to browser `wss://` relay constraints.)*
 
 ---
 
@@ -61,7 +65,7 @@ VLD0:TRQJVWZoSVzeRuErGaUK7Not9RmvAvVtIffqpbCs_AY:OHMU3JwrfKu0sV4FgaBNq9djdoRkJ3F
 
 | Path | Description |
 | :--- | :--- |
-| `moli-app/` | **Tauri v2** Desktop (macOS) & Mobile (iOS) app |
+| `moli-app/` | **Tauri v2** Desktop (macOS / Windows / Linux) & Mobile (iOS / Android) app |
 | `crates/moli-core` | Shared protocol, state, and JXL helper library |
 | `crates/moli-relay` | Lightweight Veilid WSS relay node |
 | `moli-wasm/` | Experimental browser WebAssembly edition |
