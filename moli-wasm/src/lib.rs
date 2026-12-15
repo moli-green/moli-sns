@@ -15,9 +15,9 @@ use moli_core::protocol::{
     PostManifest, PostReactions, ReactionKind, UserTimeline,
 };
 use moli_core::state::{
-    AccountState, FollowedUser, MAX_FAVORITES, MAX_TIMELINE_POSTS, NodeEvent, NodeStatus,
-    OwnedReactionRecord, REHYDRATE_FAVORITE_LIMIT, REHYDRATE_OWNED_LIMIT, UiPost,
-    export_account_backup, import_account_backup,
+    AccountState, BlockedUser, FollowedUser, MAX_FAVORITES, MAX_TIMELINE_POSTS, NodeEvent,
+    NodeStatus, OwnedReactionRecord, REHYDRATE_FAVORITE_LIMIT, REHYDRATE_OWNED_LIMIT, UiPost,
+    export_account_backup, import_account_backup, resolve_reposted_by,
 };
 use uuid::Uuid;
 use veilid_core::{
@@ -687,11 +687,17 @@ pub async fn publish_post(
 #[wasm_bindgen]
 pub async fn fetch_post_by_key(key_str: String) -> Result<String, JsValue> {
     let node = get_node()?;
-    let post = fetch_post_inner(node, &key_str).await.map_err(js_err)?;
+    let post = fetch_post_inner(node, &key_str, None)
+        .await
+        .map_err(js_err)?;
     serde_json::to_string(&post).map_err(js_err)
 }
 
-async fn fetch_post_inner(node: Rc<RefCell<WasmNode>>, key_str: &str) -> Result<UiPost> {
+async fn fetch_post_inner(
+    node: Rc<RefCell<WasmNode>>,
+    key_str: &str,
+    reposter: Option<(&str, &str)>,
+) -> Result<UiPost> {
     let key_trimmed = key_str.trim().to_string();
     let rk = RecordKey::from_str(&key_trimmed).map_err(|e| anyhow!("{e}"))?;
     let rc = node.borrow().rc.clone();
@@ -702,6 +708,17 @@ async fn fetch_post_inner(node: Rc<RefCell<WasmNode>>, key_str: &str) -> Result<
         .await?
         .ok_or_else(|| anyhow!("post manifest is empty"))?;
     let manifest: PostManifest = serde_json::from_slice(manifest_val.data())?;
+
+    if node
+        .borrow()
+        .account
+        .is_author_blocked(manifest.author_timeline_key.as_deref())
+    {
+        bail!("post author is blocked");
+    }
+
+    let reposted_by =
+        resolve_reposted_by(manifest.author_timeline_key.as_deref(), reposter);
 
     let thumb_val = rc
         .get_dht_value(rk, 1, true)
@@ -732,7 +749,7 @@ async fn fetch_post_inner(node: Rc<RefCell<WasmNode>>, key_str: &str) -> Result<
         post_id: manifest.post_id.clone(),
         manifest_key: key_trimmed,
         author_name: manifest.author_name.clone(),
-        reposted_by: None,
+        reposted_by,
         author_bio: manifest.author_bio.clone(),
         author_avatar_png_b64: decode_avatar_jxl_b64(manifest.author_avatar_jxl_b64.as_deref()),
         author_timeline_key: manifest.author_timeline_key.clone(),
@@ -909,7 +926,7 @@ pub async fn follow_user(timeline_key_str: String) -> Result<String, JsValue> {
     emit_event(&cb, &NodeEvent::StatusChanged(status));
 
     for pk in tl.post_keys.into_iter().take(10) {
-        let _ = fetch_post_inner(node.clone(), &pk).await;
+        let _ = fetch_post_inner(node.clone(), &pk, Some((&key_trimmed, &tl.author_name))).await;
     }
 
     serde_json::to_string(&user).map_err(js_err)
@@ -932,7 +949,16 @@ pub fn unfollow_user(timeline_key_str: String) -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub async fn refresh_home() -> Result<(), JsValue> {
     let node = get_node()?;
-    let following = node.borrow().account.following.clone();
+    let (following, own_keys) = {
+        let n = node.borrow();
+        (n.account.following.clone(), n.account.timeline_posts.clone())
+    };
+    for pk in own_keys.into_iter().take(10) {
+        let already = node.borrow().posts.iter().any(|p| p.manifest_key == pk);
+        if !already {
+            let _ = fetch_post_inner(node.clone(), &pk, None).await;
+        }
+    }
     for u in following {
         let rc = node.borrow().rc.clone();
         if let Ok(rk) = RecordKey::from_str(&u.timeline_key)
@@ -941,7 +967,8 @@ pub async fn refresh_home() -> Result<(), JsValue> {
             && let Ok(tl) = serde_json::from_slice::<UserTimeline>(val.data())
         {
             for pk in tl.post_keys.into_iter().take(10) {
-                let _ = fetch_post_inner(node.clone(), &pk).await;
+                let _ = fetch_post_inner(node.clone(), &pk, Some((&u.timeline_key, &tl.author_name)))
+                    .await;
             }
         }
     }
@@ -1042,6 +1069,123 @@ pub async fn send_reaction(
         AppCallResponse::ReactionRejected { reason } => Err(JsValue::from_str(&reason)),
         _ => Err(JsValue::from_str("unexpected AppCallResponse")),
     }
+}
+
+#[wasm_bindgen]
+pub fn get_status() -> Result<String, JsValue> {
+    let node = get_node()?;
+    let n = node.borrow();
+    serde_json::to_string(&build_status(&n)).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn list_posts() -> Result<String, JsValue> {
+    let node = get_node()?;
+    let n = node.borrow();
+    serde_json::to_string(&n.posts).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn list_favorites() -> Result<String, JsValue> {
+    let node = get_node()?;
+    let n = node.borrow();
+    serde_json::to_string(&n.account.favorites).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub async fn toggle_repost(manifest_key: String) -> Result<String, JsValue> {
+    let node = get_node()?;
+    let key_trimmed = manifest_key.trim().to_string();
+    if key_trimmed.is_empty() {
+        return Err(JsValue::from_str("manifest key is empty"));
+    }
+    let ready = {
+        let mut n = node.borrow_mut();
+        n.account.toggle_timeline_post(&key_trimmed);
+        save_account_to_storage(&n.account);
+        n.public_internet_ready
+    };
+    if ready {
+        let _ = sync_timeline_dht(node.clone()).await;
+    }
+    let (status, cb) = {
+        let n = node.borrow();
+        (build_status(&n), n.event_cb.clone())
+    };
+    emit_event(&cb, &NodeEvent::StatusChanged(status.clone()));
+    serde_json::to_string(&status).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn block_user(timeline_key: String, author_name: String) -> Result<String, JsValue> {
+    let node = get_node()?;
+    let key_trimmed = timeline_key.trim().to_string();
+    if key_trimmed.is_empty() {
+        return Err(JsValue::from_str("timeline key is empty"));
+    }
+    let (status, favs, cb) = {
+        let mut n = node.borrow_mut();
+        if !n
+            .account
+            .blocked_users
+            .iter()
+            .any(|b| b.timeline_key == key_trimmed)
+        {
+            n.account.blocked_users.push(BlockedUser {
+                timeline_key: key_trimmed.clone(),
+                author_name,
+                blocked_at: Utc::now().timestamp(),
+            });
+        }
+        n.account.following.retain(|u| u.timeline_key != key_trimmed);
+        n.posts
+            .retain(|p| p.author_timeline_key.as_deref() != Some(key_trimmed.as_str()));
+        n.account
+            .favorites
+            .retain(|p| p.author_timeline_key.as_deref() != Some(key_trimmed.as_str()));
+        save_account_to_storage(&n.account);
+        (
+            build_status(&n),
+            n.account.favorites.clone(),
+            n.event_cb.clone(),
+        )
+    };
+    emit_event(&cb, &NodeEvent::FavoritesUpdated { favorites: favs });
+    emit_event(&cb, &NodeEvent::StatusChanged(status.clone()));
+    serde_json::to_string(&status).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn unblock_user(timeline_key: String) -> Result<String, JsValue> {
+    let node = get_node()?;
+    let key_trimmed = timeline_key.trim().to_string();
+    let (status, cb) = {
+        let mut n = node.borrow_mut();
+        n.account
+            .blocked_users
+            .retain(|b| b.timeline_key != key_trimmed);
+        save_account_to_storage(&n.account);
+        (build_status(&n), n.event_cb.clone())
+    };
+    emit_event(&cb, &NodeEvent::StatusChanged(status.clone()));
+    serde_json::to_string(&status).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn hide_post(manifest_key: String) -> Result<String, JsValue> {
+    let node = get_node()?;
+    let key_trimmed = manifest_key.trim().to_string();
+    let (status, cb) = {
+        let mut n = node.borrow_mut();
+        if !key_trimmed.is_empty() && !n.account.hidden_posts.contains(&key_trimmed) {
+            n.account.hidden_posts.push(key_trimmed.clone());
+        }
+        n.posts.retain(|p| p.manifest_key != key_trimmed);
+        save_account_to_storage(&n.account);
+        (build_status(&n), n.event_cb.clone())
+    };
+    emit_event(&cb, &NodeEvent::StatusChanged(status.clone()));
+    serde_json::to_string(&status).map_err(js_err)
 }
 
 #[wasm_bindgen]
