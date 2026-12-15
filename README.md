@@ -17,10 +17,21 @@ A decentralized peer-to-peer (P2P) illustration SNS built with **Veilid** (DHT &
 - **QR Code Sharing & Scanning**
   - Generate and scan QR codes for `Timeline Key` and `Post Key` using your device camera or an image file.
 - **Thoughtful UX & Privacy**
+  - **Repost** posts to your followers, with automatic filtering of reposts from blocked authors.
+  - **Block / Hide / Report** controls and collapsed post details by default.
   - Comments from non-followed users are collapsed behind a click-to-reveal cushion.
   - Likes and comments sent while a recipient is offline/asleep are queued locally (up to 50 items / 7 days) and retried automatically when both peers are online.
-- **Bilingual UI (English / Japanese)**
-  - Responsive layout for macOS desktop and iOS mobile.
+- **Cross-Platform + Bilingual UI (English / Japanese)**
+  - Responsive layout across Desktop (macOS / Windows / Linux), iOS, Android, and Web (Chrome / Firefox via Veilid 0.6.0 WebTransport).
+
+---
+
+## Try It Now (Web Edition — Zero Install)
+
+Thanks to **Veilid v0.6.0 WebTransport**, you can run Dewil directly in your browser on HTTPS with no installation or custom relay server:
+
+- **Web Edition (Chrome / Edge / Firefox)**: https://moli-green.github.io/moli-sns/web/
+- *(Safari does not currently support WebTransport on HTTPS; iPhone/iPad users can use the iOS TestFlight app below.)*
 
 ---
 
@@ -49,6 +60,8 @@ VLD0:TRQJVWZoSVzeRuErGaUK7Not9RmvAvVtIffqpbCs_AY:OHMU3JwrfKu0sV4FgaBNq9djdoRkJ3F
 
 ## Documentation
 
+- **Web Edition (Veilid 0.6.0 / WebTransport)**: https://moli-green.github.io/moli-sns/web/
+- **Landing Page**: https://moli-green.github.io/moli-sns/
 - **User Manual**: https://moli-green.github.io/moli-sns/help.html
 - **Privacy Policy**: https://moli-green.github.io/moli-sns/privacy.html
 - **Child Safety Standards**: https://moli-green.github.io/moli-sns/child-safety.html
@@ -56,8 +69,6 @@ VLD0:TRQJVWZoSVzeRuErGaUK7Not9RmvAvVtIffqpbCs_AY:OHMU3JwrfKu0sV4FgaBNq9djdoRkJ3F
 - **Android Closed Testing (Google Play)**:
   1. Join the Google Group: https://groups.google.com/g/dewil-testers
   2. Opt in & install via Google Play: https://play.google.com/apps/testing/is.moli_green.sns
-
-*(Platform status: Native Desktop (macOS / Windows / Linux), iOS, and Android apps in `moli-app/` are the primary supported targets. The browser `moli-wasm/` edition is experimental due to browser `wss://` relay constraints.)*
 
 ---
 
@@ -68,7 +79,7 @@ VLD0:TRQJVWZoSVzeRuErGaUK7Not9RmvAvVtIffqpbCs_AY:OHMU3JwrfKu0sV4FgaBNq9djdoRkJ3F
 | `moli-app/` | **Tauri v2** Desktop (macOS / Windows / Linux) & Mobile (iOS / Android) app |
 | `crates/moli-core` | Shared protocol, state, and JXL helper library |
 | `crates/moli-relay` | Lightweight Veilid WSS relay node |
-| `moli-wasm/` | Experimental browser WebAssembly edition |
+| `moli-wasm/` | Browser WebAssembly edition powered by Veilid 0.6.0 WebTransport (deployed to `docs/web/`) |
 | `src/` & `static/` | Standalone local Rust server & web UI (`cargo run`) |
 | `manage.sh` | Interactive CLI helper for building, running, and cache cleanup |
 
