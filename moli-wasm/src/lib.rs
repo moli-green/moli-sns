@@ -133,23 +133,8 @@ pub async fn start_sns(default_name: String, on_event: Function) -> Result<Strin
     let mut config = VeilidConfig::new("moli-sns-wasm", "moli", "wasm", None, None);
     config.protected_store.always_use_insecure_storage = true;
     config.protected_store.allow_insecure_fallback = true;
-    let is_https = web_sys::window()
-        .and_then(|w| w.location().protocol().ok())
-        .is_some_and(|p| p == "https:");
-    if is_https {
-        // Avoid Mixed Content blocks on HTTPS pages by disabling plain ws:// outbound connections
-        // and bootstrapping via our WSS relay + same-origin WSS bootstrap proxy.
-        config.network.protocol.ws.connect = false;
-        let mut bootstraps = Vec::new();
-        if let Some(win) = web_sys::window()
-            && let Ok(origin) = win.location().origin()
-        {
-            bootstraps.push(format!("{}/ws", origin.replacen("https://", "wss://", 1)));
-        }
-        bootstraps.push("wss://moli-green.is/veilid-ws".to_string());
-        config.network.routing_table.bootstrap = bootstraps;
-    }
-    config.network.protocol.wss.connect = true;
+    // Force WSS + WebTransport only (same as HTTPS pages; zero plain ws://)
+    config.network.protocol.ws.connect = false;
 
     let (tx, mut rx) = tokio_mpsc_lite();
     let update_callback = Arc::new(move |update: VeilidUpdate| {

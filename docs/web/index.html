@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dewil — Browser Wasm Edition</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #181b24;
+      --surface2: #222634;
+      --border: #2e3446;
+      --text: #e6e8ef;
+      --muted: #9aa3b2;
+      --accent: #7c6df0;
+      --accent-hover: #6958e8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --like: #f472b6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: 10px; }
+    .badge {
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(52,211,153,0.4); }
+    .badge.warn { color: var(--warn); border-color: rgba(251,191,36,0.4); }
+    .status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.85rem; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; }
+    main {
+      max-width: 1160px;
+      margin: 20px auto;
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 880px) { main { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 0.98rem; display: flex; justify-content: space-between; align-items: center; }
+    textarea, input[type="text"] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font: inherit;
+      margin-bottom: 10px;
+    }
+    input[type="file"] { margin-bottom: 10px; width: 100%; font-size: 0.85rem; }
+    .preview-box {
+      margin-bottom: 10px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #090b10;
+      display: none;
+      max-height: 220px;
+      text-align: center;
+    }
+    .preview-box img { max-width: 100%; max-height: 220px; object-fit: contain; }
+    label.check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+      cursor: pointer;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 500;
+    }
+    button.secondary:hover { background: #2a2f40; }
+    button.liked { border-color: rgba(244, 114, 182, 0.5); color: var(--like); background: rgba(244, 114, 182, 0.12); }
+    button.faved { border-color: rgba(251, 191, 36, 0.55); color: var(--warn); background: rgba(251, 191, 36, 0.12); }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+    }
+    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .tl-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .post {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .post-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+    .author-wrap { display: flex; align-items: center; gap: 10px; }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #7c6df0, #ec4899);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: #fff;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .avatar.lg { width: 48px; height: 48px; font-size: 1.2rem; }
+    .post-author { font-weight: 700; }
+    .post-text { margin: 8px 0 12px; white-space: pre-wrap; }
+    .post-img-wrap {
+      position: relative;
+      background: #090b10;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 180px;
+      cursor: zoom-in;
+    }
+    .post-img-wrap img { max-width: 100%; max-height: 620px; display: block; }
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .meta-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .comments-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+    .comment-item { background: var(--surface2); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 0.86rem; }
+    .comment-head { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-bottom: 2px; }
+    .follow-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); gap: 8px; }
+    .follow-item:last-child { border-bottom: none; }
+    .error-msg { color: var(--err); font-size: 0.82rem; margin-top: 6px; }
+    .hint { color: var(--muted); font-size: 0.8rem; }
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      cursor: zoom-out;
+    }
+    .modal img { max-width: 96vw; max-height: 94vh; border-radius: 6px; }
+  </style>
+  <script type="module" crossorigin src="./assets/index-DUtyyYd_.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Dewil</span>
+      <span class="badge">Wasm</span>
+      <span id="node-name" class="badge">...</span>
+    </div>
+    <div class="status-row">
+      <a class="badge" href="./help.html" title="Manual" style="text-decoration:none; color:var(--text);">❓</a>
+      <span id="att-badge" class="badge warn">Starting Wasm...</span>
+      <span id="route-badge" class="badge">Route: -</span>
+      <span id="tl-wrap" style="display:none;">
+        My Timeline Key: <code id="tl-key" class="mono"></code>
+        <button class="secondary" id="copy-tl-btn">Copy</button>
+      </span>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="card">
+        <h2>イラストを投稿</h2>
+        <form id="post-form">
+          <textarea id="post-text" rows="3" placeholder="キャプションを入力..."></textarea>
+          <input id="post-image" type="file" accept="image/*" required />
+          <div id="preview-box" class="preview-box"><img id="preview-img" /></div>
+          <label class="check">
+            <input id="store-dht" type="checkbox" checked />
+            <span>main 画像も DHT に保存する（オフラインでも閲覧可）</span>
+          </label>
+          <button id="post-btn" type="submit" style="width:100%" disabled>Veilid 接続待機中...</button>
+          <div id="post-err" class="error-msg"></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>プロフィール &amp; 鍵バックアップ</h2>
+        <div class="row" style="margin-bottom:10px;">
+          <div id="prof-avatar-preview" class="avatar lg">?</div>
+          <div style="flex:1;">
+            <input id="prof-avatar" type="file" accept="image/*" style="margin-bottom:4px;" />
+            <div class="hint">アイコン画像（ブラウザ内で 128x128 JXL へ変換）</div>
+          </div>
+        </div>
+        <input id="prof-name" type="text" placeholder="表示名" />
+        <textarea id="prof-bio" rows="2" placeholder="自己紹介・描いているジャンルなど..."></textarea>
+        <div class="row" style="margin-bottom:10px;">
+          <button class="secondary" id="save-prof-btn">プロフィールを保存</button>
+          <button id="clear-avatar-btn" class="secondary" style="display:none;">アイコン削除</button>
+          <span id="prof-msg" class="hint"></span>
+        </div>
+        <div class="row" style="padding-top:8px; border-top:1px solid var(--border);">
+          <button class="secondary" id="export-key-btn">🔑 鍵バックアップ</button>
+          <label class="secondary" style="padding:5px 10px; border-radius:8px; cursor:pointer; font-size:0.78rem; background:var(--surface2); border:1px solid var(--border);">
+            📥 鍵を復元
+            <input id="import-key-file" type="file" accept=".json" style="display:none;" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>フォロー &amp; 取得</h2>
+        <p class="hint">相手の Timeline Key でフォロー、または Post Key で単発取得できます。</p>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="follow-key" type="text" placeholder="Timeline DHT Key (VLD0:...)" style="margin:0" />
+          <button id="follow-btn">フォロー</button>
+        </div>
+        <div class="row">
+          <input id="fetch-post-key" type="text" placeholder="Post DHT Key (VLD0:...)" style="margin:0" />
+          <button class="secondary" id="fetch-post-btn">単発取得</button>
+        </div>
+        <div id="fetch-err" class="error-msg"></div>
+        <div id="following-list" style="margin-top:12px;"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="tl-toolbar">
+        <div class="tabs">
+          <button id="tab-home" class="tab-btn active">🏠 ホーム</button>
+          <button id="tab-favs" class="tab-btn">⭐ お気に入り (<span id="fav-count">0</span>)</button>
+        </div>
+        <button class="secondary" id="refresh-btn">🔄 更新</button>
+      </div>
+      <div id="timeline"></div>
+    </section>
+  </main>
+
+  <div id="lightbox" class="modal">
+    <img id="lightbox-img" />
+  </div>
+
+</body>
+</html>
