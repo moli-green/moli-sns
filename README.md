@@ -22,7 +22,7 @@ A decentralized peer-to-peer (P2P) illustration SNS built with **Veilid** (DHT &
   - Comments from non-followed users are collapsed behind a click-to-reveal cushion.
   - Likes and comments sent while a recipient is offline/asleep are queued locally (up to 50 items / 7 days) and retried automatically when both peers are online.
 - **Cross-Platform + Bilingual UI (English / Japanese)**
-  - Responsive layout across Desktop (macOS / Windows / Linux), iOS, Android, and Web (Chrome / Firefox via Veilid 0.6.0 WebTransport).
+  - Responsive layout across Desktop (macOS / Windows / Linux), iOS, Android, and Web (Chrome / Firefox / Safari via Veilid 0.6.0 WebTransport).
 
 ---
 
@@ -30,8 +30,7 @@ A decentralized peer-to-peer (P2P) illustration SNS built with **Veilid** (DHT &
 
 Thanks to **Veilid v0.6.0 WebTransport**, you can run Dewil directly in your browser on HTTPS with no installation or custom relay server:
 
-- **Web Edition (Chrome / Edge / Firefox)**: https://moli-green.github.io/moli-sns/web/
-- *(Safari does not currently support WebTransport on HTTPS; iPhone/iPad users can use the iOS TestFlight app below.)*
+- **Web Edition (Chrome / Edge / Firefox / Safari — Desktop & Mobile)**: https://moli-green.github.io/moli-sns/web/
 
 ---
 
