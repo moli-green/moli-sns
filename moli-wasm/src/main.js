@@ -39,6 +39,47 @@ let currentStatus = null;
 const pendingPostsMap = new Map();
 let backgroundRefreshInFlight = false;
 let initialReadyRefreshDone = false;
+let pendingUrlActionDone = false;
+
+function normalizeKeyInput(raw) {
+  return String(raw || '').trim().replace(/^\$+/, '').trim();
+}
+
+const initialUrlParams = new URLSearchParams(window.location.search);
+const pendingUrlFollow = normalizeKeyInput(initialUrlParams.get('follow'));
+const pendingUrlPost = normalizeKeyInput(initialUrlParams.get('post'));
+
+async function handlePendingUrlParams(st) {
+  if (pendingUrlActionDone) return;
+  pendingUrlActionDone = true;
+  if (!pendingUrlFollow && !pendingUrlPost) return;
+
+  try {
+    if (pendingUrlFollow && pendingUrlFollow.startsWith('VLD0:')) {
+      const alreadyFollowing = (st.following || []).some(u => u.timeline_key === pendingUrlFollow);
+      const isOwn = st.timeline_key && st.timeline_key === pendingUrlFollow;
+      if (!alreadyFollowing && !isOwn) {
+        showToast(currentLang === 'ja' ? 'タイムラインを自動フォロー中...' : 'Auto-following timeline...', false);
+        await invoke('follow_user', { key: pendingUrlFollow });
+        showToast(currentLang === 'ja' ? 'フォローしました！' : 'Followed!', false);
+      }
+      mobileView = 'home';
+      updateMobileLayout();
+    }
+    if (pendingUrlPost && pendingUrlPost.startsWith('VLD0:')) {
+      showToast(currentLang === 'ja' ? '投稿を取得中...' : 'Fetching post...', false);
+      await invoke('fetch_post_by_key', { key: pendingUrlPost });
+      mobileView = 'home';
+      updateMobileLayout();
+    }
+  } catch (err) {
+    showToast(err);
+  } finally {
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }
+}
 
 function isTypingComment() {
   const el = document.activeElement;
@@ -295,6 +336,7 @@ function updateStatusUI(st, forceTimeline = false) {
   if (st.public_internet_ready && !initialReadyRefreshDone) {
     initialReadyRefreshDone = true;
     runBackgroundRefresh();
+    handlePendingUrlParams(st);
   }
 }
 
@@ -729,7 +771,7 @@ document.getElementById('clear-avatar-btn').addEventListener('click', () => hand
 document.getElementById('follow-btn').addEventListener('click', async () => {
   const errEl = document.getElementById('fetch-err');
   errEl.textContent = '';
-  const key = document.getElementById('follow-key').value.trim();
+  const key = normalizeKeyInput(document.getElementById('follow-key').value);
   if (!key) return;
   try {
     await invoke('follow_user', { key });
@@ -742,7 +784,7 @@ document.getElementById('follow-btn').addEventListener('click', async () => {
 document.getElementById('fetch-post-btn').addEventListener('click', async () => {
   const errEl = document.getElementById('fetch-err');
   errEl.textContent = '';
-  const key = document.getElementById('fetch-post-key').value.trim();
+  const key = normalizeKeyInput(document.getElementById('fetch-post-key').value);
   if (!key) return;
   try {
     await invoke('fetch_post_by_key', { key });

@@ -140,6 +140,12 @@ impl AccountState {
     }
 }
 
+/// Normalizes a user-pasted Veilid RecordKey by trimming whitespace and stripping
+/// accidental leading `$` characters (e.g. X/Twitter Smart Cashtag `$VLD0:...`).
+pub fn normalize_record_key(raw: &str) -> String {
+    raw.trim().trim_start_matches('$').trim().to_string()
+}
+
 /// Computes the `reposted_by` display label for a post fetched via another user's timeline.
 /// Returns `None` if the post's author matches the reposter or if the reposter name is empty.
 pub fn resolve_reposted_by(
@@ -394,6 +400,13 @@ mod tests {
         );
         // No reposter context -> None
         assert_eq!(resolve_reposted_by(Some("VLD0:tl_b"), None), None);
+    }
+
+    #[test]
+    fn normalize_record_key_strips_cashtag_dollar_prefix() {
+        assert_eq!(normalize_record_key("$VLD0:abc_123"), "VLD0:abc_123");
+        assert_eq!(normalize_record_key("  $$VLD0:abc_123  "), "VLD0:abc_123");
+        assert_eq!(normalize_record_key("VLD0:abc_123"), "VLD0:abc_123");
     }
 
     #[test]

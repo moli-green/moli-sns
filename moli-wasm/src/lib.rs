@@ -17,7 +17,7 @@ use moli_core::protocol::{
 use moli_core::state::{
     AccountState, BlockedUser, FollowedUser, MAX_FAVORITES, MAX_TIMELINE_POSTS, NodeEvent,
     NodeStatus, OwnedReactionRecord, REHYDRATE_FAVORITE_LIMIT, REHYDRATE_OWNED_LIMIT, UiPost,
-    export_account_backup, import_account_backup, resolve_reposted_by,
+    export_account_backup, import_account_backup, normalize_record_key, resolve_reposted_by,
 };
 use uuid::Uuid;
 use veilid_core::{
@@ -698,7 +698,7 @@ async fn fetch_post_inner(
     key_str: &str,
     reposter: Option<(&str, &str)>,
 ) -> Result<UiPost> {
-    let key_trimmed = key_str.trim().to_string();
+    let key_trimmed = normalize_record_key(key_str);
     let rk = RecordKey::from_str(&key_trimmed).map_err(|e| anyhow!("{e}"))?;
     let rc = node.borrow().rc.clone();
 
@@ -896,7 +896,7 @@ fn emit_progressive(
 #[wasm_bindgen]
 pub async fn follow_user(timeline_key_str: String) -> Result<String, JsValue> {
     let node = get_node()?;
-    let key_trimmed = timeline_key_str.trim().to_string();
+    let key_trimmed = normalize_record_key(&timeline_key_str);
     let rk = RecordKey::from_str(&key_trimmed).map_err(js_err)?;
     let rc = node.borrow().rc.clone();
 

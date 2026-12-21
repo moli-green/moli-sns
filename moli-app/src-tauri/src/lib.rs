@@ -21,7 +21,7 @@ use moli_core::protocol::{
 use moli_core::state::{
     AccountState, BlockedUser, FollowedUser, MAX_FAVORITES, MAX_TIMELINE_POSTS, NodeEvent, NodeStatus,
     OwnedReactionRecord, REHYDRATE_FAVORITE_LIMIT, REHYDRATE_INTERVAL_SECS, REHYDRATE_OWNED_LIMIT,
-    UiPost, resolve_reposted_by,
+    UiPost, normalize_record_key, resolve_reposted_by,
 };
 use tauri::{Emitter, Manager};
 use tokio::sync::{RwLock, broadcast};
@@ -768,7 +768,7 @@ impl MoliNode {
     }
 
     pub async fn follow_user(self: &Arc<Self>, timeline_key_str: &str) -> Result<FollowedUser> {
-        let key_trimmed = timeline_key_str.trim().to_string();
+        let key_trimmed = normalize_record_key(timeline_key_str);
         let record_key = RecordKey::from_str(&key_trimmed)
             .map_err(|e| anyhow!("invalid timeline RecordKey '{key_trimmed}': {e}"))?;
 
@@ -1218,7 +1218,7 @@ impl MoliNode {
         key_str: &str,
         reposter: Option<(&str, &str)>,
     ) -> Result<UiPost> {
-        let key_trimmed = key_str.trim().to_string();
+        let key_trimmed = normalize_record_key(key_str);
         let record_key = RecordKey::from_str(&key_trimmed)
             .map_err(|e| anyhow!("invalid RecordKey '{key_trimmed}': {e}"))?;
 

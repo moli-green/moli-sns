@@ -727,10 +727,14 @@ async function handleSaveProfile(clearAvatar) {
 document.getElementById('save-prof-btn').addEventListener('click', () => handleSaveProfile(false));
 document.getElementById('clear-avatar-btn').addEventListener('click', () => handleSaveProfile(true));
 
+function normalizeKeyInput(raw) {
+  return String(raw || '').trim().replace(/^\$+/, '').trim();
+}
+
 document.getElementById('follow-btn').addEventListener('click', async () => {
   const errEl = document.getElementById('fetch-err');
   errEl.textContent = '';
-  const key = document.getElementById('follow-key').value.trim();
+  const key = normalizeKeyInput(document.getElementById('follow-key').value);
   if (!key) return;
   try {
     await invoke('follow_user', { key });
@@ -743,7 +747,7 @@ document.getElementById('follow-btn').addEventListener('click', async () => {
 document.getElementById('fetch-post-btn').addEventListener('click', async () => {
   const errEl = document.getElementById('fetch-err');
   errEl.textContent = '';
-  const key = document.getElementById('fetch-post-key').value.trim();
+  const key = normalizeKeyInput(document.getElementById('fetch-post-key').value);
   if (!key) return;
   try {
     await invoke('fetch_post_by_key', { key });
