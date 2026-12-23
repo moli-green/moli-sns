@@ -954,7 +954,7 @@ document.getElementById('timeline').addEventListener('click', async (e) => {
     reportTarget = { manifestKey: btn.dataset.report, tlKey: btn.dataset.tl || '', author: btn.dataset.author || '' };
     document.getElementById('report-modal').style.display = 'flex';
   } else if (btn.dataset.qr) {
-    openQrModal(t('post_key'), btn.dataset.qr, t('qr_post_hint'));
+    openQrModal(t('post_key'), btn.dataset.qr, t('qr_post_hint'), 'post');
   } else if (btn.dataset.zoom) {
     document.getElementById('lightbox-img').src = btn.dataset.zoom;
     document.getElementById('lightbox').style.display = 'flex';
@@ -966,27 +966,38 @@ document.getElementById('lightbox').addEventListener('click', (e) => {
 });
 
 // --- QR Code Display & Scan ---
+const WEB_EDITION_BASE_URL = 'https://moli-green.github.io/moli-sns/web/';
 let currentQrKey = '';
-function openQrModal(title, key, hint = '') {
+let currentQrShareParam = 'follow';
+function openQrModal(title, key, hint = '', shareParam = 'follow') {
   if (!key) return;
   currentQrKey = key;
+  currentQrShareParam = shareParam;
   document.getElementById('qr-title').textContent = title;
   document.getElementById('qr-hint').textContent = hint;
   document.getElementById('qr-svg').innerHTML = renderQrSvg(key, 220);
   document.getElementById('qr-key-text').textContent = key;
   document.getElementById('qr-copy-btn').textContent = t('copy');
+  document.getElementById('qr-copy-url-btn').textContent = t('copy_web_url');
   document.getElementById('qr-modal').style.display = 'flex';
 }
 
 document.getElementById('qr-tl-btn').addEventListener('click', () => {
   const key = currentStatus?.timeline_key?.trim() || '';
-  openQrModal(t('my_timeline_key'), key, t('qr_timeline_hint'));
+  openQrModal(t('my_timeline_key'), key, t('qr_timeline_hint'), 'follow');
 });
 document.getElementById('qr-copy-btn').addEventListener('click', (e) => {
   if (!currentQrKey) return;
   navigator.clipboard.writeText(currentQrKey);
   e.target.textContent = t('copied');
   setTimeout(() => { e.target.textContent = t('copy'); }, 1200);
+});
+document.getElementById('qr-copy-url-btn').addEventListener('click', (e) => {
+  if (!currentQrKey) return;
+  const shareUrl = `${WEB_EDITION_BASE_URL}?${currentQrShareParam}=${currentQrKey}`;
+  navigator.clipboard.writeText(shareUrl);
+  e.target.textContent = t('copied');
+  setTimeout(() => { e.target.textContent = t('copy_web_url'); }, 1200);
 });
 document.getElementById('qr-close-btn').addEventListener('click', () => {
   document.getElementById('qr-modal').style.display = 'none';
