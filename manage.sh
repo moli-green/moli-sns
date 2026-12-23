@@ -15,7 +15,7 @@ show_menu() {
   echo "  4) iPhone (iOS) アプリをビルドして Xcode を開く"
   echo "  5) Wasm版をビルド & デプロイ (deploy_wasm.sh)"
   echo "  6) リレーサーバーをリリースビルド (moli-relay)"
-  echo "  7) ビルドキャッシュ (target/) とテストデータを削除"
+  echo "  7) ビルドキャッシュ (target/・Android/iOS build) とテストデータを削除"
   echo "  8) ディスク使用量・空き容量を確認"
   echo "  9) テストとコンパイルチェックを実行"
   echo "  0) 終了"
@@ -69,17 +69,30 @@ run_choice() {
         "$APP_DIR/src-tauri/target" \
         "$ROOT_DIR/moli-wasm/target" \
         "$ROOT_DIR/crates/moli-relay/target" \
+        "$ROOT_DIR/crates/moli-core/target" \
+        "$APP_DIR/src-tauri/gen/android/app/build" \
+        "$APP_DIR/src-tauri/gen/android/build" \
+        "$APP_DIR/src-tauri/gen/android/.gradle" \
+        "$APP_DIR/src-tauri/gen/apple/build" \
+        "$APP_DIR/src-tauri/gen/apple/Externals" \
         "$ROOT_DIR/data" 2>/dev/null || true
       echo ""
-      read -r -p "上記のビルドキャッシュ (target/) とテストデータ (data/) を削除しますか？ [y/N]: " ans
+      read -r -p "上記のビルドキャッシュとテストデータ (data/) を削除しますか？ [y/N]: " ans
       if [[ "$ans" =~ ^[Yy]$ ]]; then
         rm -rf \
           "$ROOT_DIR/target" \
           "$APP_DIR/src-tauri/target" \
           "$ROOT_DIR/moli-wasm/target" \
           "$ROOT_DIR/crates/moli-relay/target" \
+          "$ROOT_DIR/crates/moli-core/target" \
+          "$APP_DIR/src-tauri/gen/android/app/build" \
+          "$APP_DIR/src-tauri/gen/android/build" \
+          "$APP_DIR/src-tauri/gen/android/.gradle" \
+          "$APP_DIR/src-tauri/gen/apple/build" \
+          "$APP_DIR/src-tauri/gen/apple/Externals" \
           "$ROOT_DIR/data/"*
-        echo "==> 削除完了！ 現在の空き容量:"
+        echo "==> 削除完了！ 現在のプロジェクト容量と空き容量:"
+        du -sh "$ROOT_DIR"
         df -h "$ROOT_DIR"
       else
         echo "==> キャンセルしました。"
@@ -92,6 +105,12 @@ run_choice() {
         "$APP_DIR/src-tauri/target" \
         "$ROOT_DIR/moli-wasm/target" \
         "$ROOT_DIR/crates/moli-relay/target" \
+        "$ROOT_DIR/crates/moli-core/target" \
+        "$APP_DIR/src-tauri/gen/android/app/build" \
+        "$APP_DIR/src-tauri/gen/android/build" \
+        "$APP_DIR/src-tauri/gen/android/.gradle" \
+        "$APP_DIR/src-tauri/gen/apple/build" \
+        "$APP_DIR/src-tauri/gen/apple/Externals" \
         "$ROOT_DIR/data" 2>/dev/null || true
       echo ""
       df -h "$ROOT_DIR"
